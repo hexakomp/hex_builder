@@ -10,9 +10,9 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 
 ## Features
 
-- **Two-Tier Multi-Company Database Isolation:**
+- **Two-Tier Multi-Company Database Isolation & Company-Bound Auth:**
   - **Master DB (`master_db`):** Stores registered companies, module entitlements, reusable `ModuleTemplate` blueprints, global AI system instructions, and `Hexadmin` credentials.
-  - **Isolated Company DBs (`company_db`):** Each company gets its own SQLite or PostgreSQL database resolved per request via the `X-Company-ID` header or subdomain.
+  - **Isolated Company DBs (`company_db`):** Each company gets its own SQLite or PostgreSQL database resolved per request via the `X-Company-ID` header or subdomain, with company-scoped JWTs embedding `company_id` to prevent cross-company token replay.
 - **Clean-Slate On-Demand Provisioning:**
   - Starts with `master.db` only (`hexadmin` + module blueprints).
   - Enabling a module for a company automatically provisions `SysEntity`, `SysView`, and `SysField` metadata and creates real physical SQL tables (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`) via `SchemaManagerService`.
@@ -30,7 +30,7 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 ## Tech Stack
 
 - **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn.
-- **Frontend:** Flutter (Web, Windows, Android, iOS), Riverpod (`flutter_riverpod`), GoRouter (`go_router`), `http`, `shared_preferences`.
+- **Frontend:** Flutter (Web, Windows, Android, iOS), Riverpod (`flutter_riverpod`), GoRouter (`go_router`), `http`, `flutter_secure_storage`, `shared_preferences`.
 
 ---
 

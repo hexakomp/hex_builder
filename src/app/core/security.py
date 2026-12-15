@@ -2,30 +2,45 @@
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from hex_fastapi_core import (
-    UserService,
-    build_get_current_user,
-    decode_access_token,
-)
+from hex_fastapi_core import UserService, decode_access_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.database import get_company_db, get_master_db
+from app.core.database import get_company_db, get_master_db, resolve_company
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.features.company.auth.models import AppUser
-from app.features.master.models import MasterUser
+from app.features.master.models import Company, MasterUser
 
 _settings = get_settings()
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 user_service: UserService[AppUser, object, object] = UserService(AppUser)
 
-get_current_user = build_get_current_user(
-    auth_config=_settings.to_auth_config(),
-    get_db=get_company_db,
-    user_service=user_service,
-)
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    company: Company = Depends(resolve_company),
+    db: AsyncSession = Depends(get_company_db),
+) -> AppUser:
+    """Authenticate a company-scoped Bearer JWT and enforce strict company_id matching."""
+    if credentials is None or not credentials.credentials:
+        raise UnauthorizedError("Missing bearer token")
+
+    payload = decode_access_token(credentials.credentials, _settings.to_auth_config())
+    token_company_id = payload.get("company_id")
+    if not token_company_id or str(token_company_id) != company.id:
+        raise ForbiddenError("Token is not valid for this company")
+
+    subject = str(payload["sub"])
+    user = await user_service.get_by_user_id(db, subject)
+    if user is None:
+        raise UnauthorizedError("User no longer exists")
+    if not user.is_active:
+        raise UnauthorizedError("User account is inactive")
+    if payload.get("token_version") != user.token_version:
+        raise UnauthorizedError("Token has been revoked")
+    return user
 
 
 async def require_admin_user(
