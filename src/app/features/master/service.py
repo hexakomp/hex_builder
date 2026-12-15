@@ -249,6 +249,12 @@ async def delete_module_template(
     if tmpl is None:
         raise NotFoundError(f"ModuleTemplate '{module_code}' not found")
 
+    await master_db.execute(
+        delete(CompanyModule).where(
+            CompanyModule.module_code == module_code,
+            CompanyModule.is_active.is_(False),
+        )
+    )
     await master_db.delete(tmpl)
     await master_db.commit()
 
