@@ -63,6 +63,9 @@ The `.agents/` directory documents the phased specification and refactoring of t
     - Built [conftest.py](file:///tests/conftest.py) with `isolated_db` (per-test `tmp_path` `master.db` and `companies/*.db`, metadata cache clearing, and engine disposal on teardown), `async_client` (`ASGITransport(app=app)`), `hexadmin_headers`, `create_test_company`, and `company_auth_headers`.
     - Added 10 API tests across [test_master_api.py](file:///tests/master/test_master_api.py), [test_auth_isolation.py](file:///tests/company/test_auth_isolation.py), [test_metadata_and_data.py](file:///tests/company/test_metadata_and_data.py), and [test_ai_assist.py](file:///tests/company/test_ai_assist.py) (with `AsyncOpenAI` mocked).
     - Fixed `delete_module_template` in [service.py](file:///src/app/features/master/service.py) to delete inactive `CompanyModule` rows (`is_active == False`) for the deleted `module_code` while preserving active `CompanyModule` rows.
+13. **[implement_change11.md](file:///.agents/implement_change11.md) — Phase 2 Relational Field Types Specification (Design Only):**
+    - Authored [phase2_relationships_spec.md](file:///.agents/phase2_relationships_spec.md) defining the Phase 2 design for `relation` (many-to-one FK lookup) and `subform` (one-to-many master-detail child tables) without modifying runtime source code.
+    - Specified `SysField.config_json` (keeping `options_json` strictly for `dropdown` lists) and `SysEntity.is_child_only` (to hide child tables from `/api/v1/bootstrap` navigation), physical SQL FK/index DDL in `SchemaManagerService`, soft-delete `on_delete` (`RESTRICT` / `SET NULL`) enforcement, batched `_display` label hydration, atomic parent+child CRUD transactions, Flutter `SearchableDropdown` / `SubformTableField` rendering, `/api/v1/ai/assist` `_lookup` resolution, and a 4-milestone implementation plan.
 
 ---
 
