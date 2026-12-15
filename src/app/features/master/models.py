@@ -46,6 +46,7 @@ class CompanyModule(MasterBase):
     )
     module_code: Mapped[str] = mapped_column(String(64), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    template_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     company: Mapped["Company"] = relationship(back_populates="modules")
 
@@ -58,6 +59,7 @@ class ModuleTemplate(MasterBase):
     module_code: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     blueprint_json: Mapped[dict[str, Any]] = mapped_column(
         _JSON_VARIANT,
         nullable=False,

@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
     "asyncpg>=0.32.0",
     "hex-fastapi-core",
     "openai>=3.69.1",

@@ -52,6 +52,12 @@ The `.agents/` directory documents the phased specification and refactoring of t
     - Updated `SchemaManagerService` (`sa_column_type`) to map `currency` fields to `sqlalchemy.Numeric(14, 2)` (keeping `number` / `float` on `Float`), updated `build_dynamic_model` to validate `currency` fields as quantized `Decimal` (`CurrencyDecimal`), and formatted `Decimal` values in `RecordResponse.data` as fixed 2-decimal strings (`"123.45"`).
     - Added the `is_deleted` system column (`Boolean`, `server_default=text("0")`, `nullable=False`) to newly created physical entity tables, added `GET /api/v1/data/{entity_code}/{record_id}` and soft-delete `DELETE /api/v1/data/{entity_code}/{record_id}` (`204 No Content`), filtered out soft-deleted rows in `query_records` and `patch_record`, and added delete actions with confirmation dialogs in Flutter `DynamicListScreen` and `DynamicFormScreen`.
     - Replaced `POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle` with idempotent `PATCH /api/v1/master/companies/{company_id}/modules/{module_code}` (`MasterModuleStatusUpdate`: `{"is_active": bool}`), and updated `MasterRepository` and `MasterDashboardScreen` accordingly.
+11. **[implement_change9.md](file:///.agents/implement_change9.md) — Performance, Migrations & Template Sync:**
+    - Added [cache.py](file:///src/app/features/company/metadata/cache.py) to cache reflected SQLAlchemy `Table` objects and runtime Pydantic models (`build_dynamic_model`) per `(company_id, entity_code)` with automatic invalidation on `SchemaManagerService` DDL (`CREATE TABLE`, `ALTER TABLE ADD COLUMN`) and entity creation/deletion.
+    - Bounded `_company_engines` and `_company_session_factories` in [database.py](file:///src/app/core/database.py) with an `OrderedDict`-based LRU cache (`MAX_COMPANY_ENGINES`, default `50`) that asynchronously disposes evicted engines (`await engine.dispose()`).
+    - Added `is_searchable: Mapped[bool]` (default `False`) to `SysField` and its Pydantic schemas, created SQL indexes (`ix_<entity_code>_<key>`) on `is_searchable=True` columns in `SchemaManagerService`, and updated `query_records` to run `ilike` only against `is_searchable=True` columns (skipping `ilike` when none are marked searchable).
+    - Added **Alembic** (`alembic.ini`, `alembic/master/`, `alembic/company/`) with baseline revisions for `MasterBase` and `company_db` core `Base` tables (ignoring dynamic physical entity tables via `include_object`), plus [migrations.py](file:///src/app/core/migrations.py) (`run_company_migrations`) used during company onboarding.
+    - Added `ModuleTemplate.version` (default `1`, auto-incremented on `PUT /api/v1/master/module-templates/{module_code}`) and `CompanyModule.template_version` (default `1`), plus `POST /api/v1/master/companies/{company_id}/modules/{module_code}/sync` for non-destructive template-to-company sync.
 
 ---
 
@@ -60,10 +66,11 @@ The `.agents/` directory documents the phased specification and refactoring of t
 ### 3.1 Backend (`src/app/`)
 
 - **Configuration & App Entry:**
-  - [config.py](file:///src/app/core/config.py): `Settings` (`pydantic-settings`) loading `.env` for `APP_NAME`, `DEBUG`, `MASTER_DATABASE_URL`, `COMPANY_DB_DIR`, `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and `CORS_ORIGINS`.
+  - [config.py](file:///src/app/core/config.py): `Settings` (`pydantic-settings`) loading `.env` for `APP_NAME`, `DEBUG`, `MASTER_DATABASE_URL`, `COMPANY_DB_DIR`, `MAX_COMPANY_ENGINES` (default `50`), `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and `CORS_ORIGINS`.
   - [main.py](file:///src/app/main.py): Initializes `FastAPI`, calls `register_exception_handlers(app)` and adds CORS middleware, mounts `master_router`, `auth_router` (`/api/v1/auth`), `users_router` (`/api/v1/users`), `metadata_router`, `data_router`, `ai_router`, and `GET /health`. Disposes all SQLAlchemy engines on shutdown.
 - **Core (`src/app/core/`):**
-  - [database.py](file:///src/app/core/database.py): Manages `master_engine` / `master_session_factory` and caches per-company `AsyncEngine` and `async_sessionmaker` instances in `_company_engines` / `_company_session_factories`. `resolve_company` resolves `Company` from `X-Company-ID` header (or host subdomain), and `get_company_db` yields an `AsyncSession` for that company's DB.
+  - [database.py](file:///src/app/core/database.py): Manages `master_engine` / `master_session_factory` and maintains a bounded `OrderedDict` LRU cache (`MAX_COMPANY_ENGINES`) of per-company `AsyncEngine` and `async_sessionmaker` instances in `_company_engines` / `_company_session_factories` (disposing evicted engines via `await engine.dispose()`). `resolve_company` resolves `Company` from `X-Company-ID` header (or host subdomain), and `get_company_db` yields an `AsyncSession` for that company's DB.
+  - [migrations.py](file:///src/app/core/migrations.py): Programmatic Alembic helpers (`run_company_migrations`, `run_master_migrations`) bound to `alembic.ini` (`alembic/master/` and `alembic/company/`).
   - [security.py](file:///src/app/core/security.py): Configures `user_service = UserService(AppUser)`, `get_current_user` (decodes company-scoped JWT and enforces strict `company_id == resolved_company.id`, raising `403 Forbidden` on mismatch), `require_admin_user`, and `get_current_master_user` (validates Master JWT with `role == "hexadmin"` against `master_db.MasterUser`).
   - [exceptions.py](file:///src/app/core/exceptions.py): Centralizes and re-exports `hex_fastapi_core` exception classes (`AlreadyExistsError`, `ForbiddenError`, `NotFoundError`, `UnauthorizedError`, `ValidationError`) and `register_exception_handlers`.
 - **Master Feature (`src/app/features/master/`):**
@@ -73,7 +80,7 @@ The `.agents/` directory documents the phased specification and refactoring of t
   - [router.py](file:///src/app/features/master/router.py): Thin `/api/v1/master/...` FastAPI routes delegating to `service.py`.
 - **Company Features (`src/app/features/company/`):**
   - `auth/` ([models.py](file:///src/app/features/company/auth/models.py), [schemas.py](file:///src/app/features/company/auth/schemas.py), [router.py](file:///src/app/features/company/auth/router.py)): `AppUser` (`users`, extending `BaseUser` with `full_name` and `role`), `AppUserCreate`/`AppUserUpdate`/`AppUserRead`, company-bound `auth_router` (`/api/v1/auth/signup`, `/login`, `/login/pin`, `/refresh`, `/logout` embedding and verifying `company_id`), and `hex_fastapi_core` `users_router` wiring.
-  - `metadata/` ([models.py](file:///src/app/features/company/metadata/models.py), [schemas.py](file:///src/app/features/company/metadata/schemas.py), [schema_manager.py](file:///src/app/features/company/metadata/schema_manager.py), [service.py](file:///src/app/features/company/metadata/service.py), [router.py](file:///src/app/features/company/metadata/router.py)): `SysEntity`, `SysView`, `SysField` models; `SchemaManagerService` (SQL identifier validation, `CREATE TABLE` / `ALTER TABLE ADD COLUMN` DDL); `metadata_service` (`get_bootstrap_data`, `get_view_config`, `build_dynamic_model`); and `/api/v1/bootstrap` & `/api/v1/views/{entity_code}/{view_type}` routes.
+  - `metadata/` ([models.py](file:///src/app/features/company/metadata/models.py), [schemas.py](file:///src/app/features/company/metadata/schemas.py), [cache.py](file:///src/app/features/company/metadata/cache.py), [schema_manager.py](file:///src/app/features/company/metadata/schema_manager.py), [service.py](file:///src/app/features/company/metadata/service.py), [router.py](file:///src/app/features/company/metadata/router.py)): `SysEntity`, `SysView`, `SysField` (with `is_searchable`) models; in-memory `Table` & dynamic Pydantic model cache with DDL/metadata invalidation; `SchemaManagerService` (SQL identifier validation, `CREATE TABLE` / `ALTER TABLE ADD COLUMN`, and `is_searchable` index creation); `metadata_service` (`get_bootstrap_data`, `get_view_config`, `build_dynamic_model`); and `/api/v1/bootstrap` & `/api/v1/views/{entity_code}/{view_type}` routes.
   - `data/` ([schemas.py](file:///src/app/features/company/data/schemas.py), [service.py](file:///src/app/features/company/data/service.py), [router.py](file:///src/app/features/company/data/router.py)): Physical SQL table reflection (`Table(..., autoload_with=sync_conn)`), `query_records`, `get_record`, `create_record`, `patch_record`, `delete_record` (soft delete via `is_deleted`), `Decimal` currency formatting, and `/api/v1/data/...` routes.
   - `ai/` ([schemas.py](file:///src/app/features/company/ai/schemas.py), [service.py](file:///src/app/features/company/ai/service.py), [router.py](file:///src/app/features/company/ai/router.py)): `AIAssistRequest` / `AIAssistResponse`, `run_ai_assist` (`AsyncOpenAI` JSON mode with `master_ai_instruction`, `company_context`, and unlocked/locked schemas), and `POST /api/v1/ai/assist`.
 - **Seed Script & Tooling:**
@@ -226,7 +233,8 @@ All endpoints are served under `http://localhost:8000` (default).
           "type": "object",
           "properties": {
             "module_code": { "type": "string" },
-            "is_active": { "type": "boolean" }
+            "is_active": { "type": "boolean" },
+            "template_version": { "type": "integer", "default": 1 }
           },
           "required": ["module_code", "is_active"]
         }
@@ -312,6 +320,7 @@ All endpoints are served under `http://localhost:8000` (default).
       "module_code": { "type": "string" },
       "name": { "type": "string" },
       "description": { "type": "string" },
+      "version": { "type": "integer", "default": 1 },
       "blueprint_json": { "type": "object" }
     },
     "required": ["module_code", "name", "description", "blueprint_json"]
@@ -363,9 +372,28 @@ All endpoints are served under `http://localhost:8000` (default).
   "properties": {
     "company_id": { "type": "string" },
     "module_code": { "type": "string" },
-    "is_active": { "type": "boolean" }
+    "is_active": { "type": "boolean" },
+    "template_version": { "type": "integer", "default": 1 }
   },
   "required": ["company_id", "module_code", "is_active"]
+}
+```
+
+#### `POST /api/v1/master/companies/{company_id}/modules/{module_code}/sync`
+- **Auth:** Master JWT (`hexadmin`)
+- **Output (`200 OK`, `ModuleSyncResponse`):** Non-destructively adds missing `SysEntity`, `SysView`, and `SysField` rows and runs `SchemaManagerService` (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`), then updates `CompanyModule.template_version` to `ModuleTemplate.version`. Returns `404` if the company/module/template is missing, or `422` if the module is not active.
+```json
+{
+  "type": "object",
+  "properties": {
+    "company_id": { "type": "string" },
+    "module_code": { "type": "string" },
+    "entities_added": { "type": "integer" },
+    "fields_added": { "type": "integer" },
+    "views_added": { "type": "integer" },
+    "synced_version": { "type": "integer" }
+  },
+  "required": ["company_id", "module_code", "entities_added", "fields_added", "views_added", "synced_version"]
 }
 ```
 

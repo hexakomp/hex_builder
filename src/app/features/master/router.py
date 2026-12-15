@@ -21,6 +21,7 @@ from app.features.master.schemas import (
     MasterModuleStatusUpdate,
     MasterModuleToggleResponse,
     MasterTokenResponse,
+    ModuleSyncResponse,
     ModuleTemplateCreate,
     ModuleTemplateRead,
     ModuleTemplateUpdate,
@@ -149,6 +150,20 @@ async def set_company_module_status(
     return await master_service.set_company_module_status(
         master_db, company_id, module_code, payload
     )
+
+
+@router.post(
+    "/companies/{company_id}/modules/{module_code}/sync",
+    response_model=ModuleSyncResponse,
+)
+async def sync_company_module(
+    company_id: str,
+    module_code: str,
+    master_db: AsyncSession = Depends(get_master_db),
+    _: MasterUser = Depends(get_current_master_user),
+) -> ModuleSyncResponse:
+    """Non-destructively sync missing entities, views, and fields from the latest template."""
+    return await master_service.sync_company_module(master_db, company_id, module_code)
 
 
 @router.post(

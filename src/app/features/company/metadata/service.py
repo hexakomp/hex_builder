@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
+from app.features.company.metadata.cache import get_cached_model, set_cached_model
 from app.features.company.metadata.models import SysEntity, SysField, SysView
 from app.features.company.metadata.schemas import (
     BootstrapResponse,
@@ -166,8 +167,14 @@ def build_dynamic_model(
     fields: list[SysField],
     *,
     partial: bool = False,
+    company_id: str | None = None,
 ) -> type[BaseModel]:
-    """Dynamically construct a Pydantic model from SysField definitions."""
+    """Dynamically construct (or return cached) Pydantic model from SysField definitions."""
+    if company_id is not None:
+        cached = get_cached_model(company_id, entity_code, partial=partial)
+        if cached is not None:
+            return cached
+
     model_fields: dict[str, tuple[Any, Any]] = {}
     for field in fields:
         py_type = _field_python_type(field)
@@ -180,8 +187,11 @@ def build_dynamic_model(
             )
 
     model_name = f"Dynamic_{entity_code}_{'Patch' if partial else 'Create'}"
-    return create_model(
+    model = create_model(
         model_name,
         __config__=ConfigDict(extra="forbid"),
         **model_fields,  # type: ignore[call-overload]
     )
+    if company_id is not None:
+        set_cached_model(company_id, entity_code, model, partial=partial)
+    return model

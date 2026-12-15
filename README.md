@@ -13,9 +13,14 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 - **Two-Tier Multi-Company Database Isolation & Company-Bound Auth:**
   - **Master DB (`master_db`):** Stores registered companies, module entitlements, reusable `ModuleTemplate` blueprints, global AI system instructions, and `Hexadmin` credentials.
   - **Isolated Company DBs (`company_db`):** Each company gets its own SQLite or PostgreSQL database resolved per request via the `X-Company-ID` header or subdomain, with company-scoped JWTs embedding `company_id` to prevent cross-company token replay.
-- **Clean-Slate On-Demand Provisioning:**
+- **Clean-Slate On-Demand Provisioning & Versioning:**
   - Starts with `master.db` only (`hexadmin` + module blueprints).
-  - Enabling a module for a company automatically provisions `SysEntity`, `SysView`, and `SysField` metadata and creates real physical SQL tables (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`) via `SchemaManagerService`.
+  - Enabling a module for a company automatically provisions `SysEntity`, `SysView`, and `SysField` metadata and creates real physical SQL tables (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`, with SQL indexes on `is_searchable` fields) via `SchemaManagerService`.
+  - `ModuleTemplate.version` auto-increments on template updates, and `POST /api/v1/master/companies/{company_id}/modules/{module_code}/sync` non-destructively syncs missing entities, views, and fields to existing companies.
+- **Performance, Caching & Migrations:**
+  - In-memory cache (`metadata/cache.py`) for reflected SQLAlchemy `Table` objects and dynamic Pydantic models with automatic invalidation on DDL/metadata changes.
+  - Bounded `OrderedDict` LRU cache (`MAX_COMPANY_ENGINES`, default `50`) for per-company async SQLAlchemy engines with automatic `await engine.dispose()` on eviction.
+  - Two-target **Alembic** migrations (`alembic.ini` with `alembic/master/` and `alembic/company/`), automatically initializing new `company_db` instances on onboarding.
 - **Metadata-Driven Dynamic CRUD & Views:**
   - Runtime Pydantic validation (`pydantic.create_model` with `Decimal` currency precision) and SQLAlchemy table reflection (`Numeric(14, 2)` currency columns, `is_deleted` soft-delete system column) for `query`, `get`, `create`, `patch`, and soft-`delete` operations.
   - Dynamic Flutter renderers for **List** (`DataTable` on desktop, card list on mobile, with delete confirmation), **Kanban** (drag-and-drop status updates), and **Form** views (with edit-mode delete action).
@@ -29,7 +34,7 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 
 ## Tech Stack
 
-- **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn.
+- **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), Alembic, `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn.
 - **Frontend:** Flutter (Web, Windows, Android, iOS), Riverpod (`flutter_riverpod`), GoRouter (`go_router`), `http`, `flutter_secure_storage`, `shared_preferences`.
 
 ---
@@ -39,6 +44,8 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 ```text
 hex_builder/
 ├── .agents/                    # Architecture & incremental implementation specs
+├── alembic/                    # Alembic migration environments (master/ & company/)
+├── alembic.ini                 # Dual-target Alembic configuration (-n master / -n company)
 ├── data/                       # Local SQLite databases (master.db & companies/*.db)
 ├── frontend/                   # Flutter cross-platform application (hex_erp)
 │   ├── lib/
@@ -46,10 +53,10 @@ hex_builder/
 │   │   └── features/           # auth, metadata, entity, ai_chat, master, modules, dashboard
 │   └── pubspec.yaml
 ├── src/app/                    # FastAPI backend (feature-first)
-│   ├── core/                   # Settings, two-tier DB routing, security, exceptions
+│   ├── core/                   # Settings, two-tier DB routing, migrations, security, exceptions
 │   ├── features/
 │   │   ├── master/             # Hexadmin control plane (models, schemas, service, router)
-│   │   └── company/            # auth, metadata (+ schema_manager), data, ai
+│   │   └── company/            # auth, metadata (+ cache, schema_manager), data, ai
 │   ├── main.py                 # FastAPI app entrypoint
 │   └── seed.py                 # Clean-slate master_db seed script
 ├── .env.example                # Environment variable template
@@ -81,8 +88,9 @@ hex_builder/
    uv sync
    ```
 
-3. **Initialize the Master Database (clean slate):**
+3. **Initialize the Master Database (migrations + clean-slate seed):**
    ```bash
+   uv run alembic -n master upgrade head
    uv run python -m app.seed
    ```
    This initializes `data/master.db` with:

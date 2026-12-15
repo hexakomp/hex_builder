@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from hex_fastapi_core import (
-    Base,
     create_access_token,
     hash_secret,
     verify_secret,
@@ -13,9 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.database import get_company_engine, get_company_session_factory
-from app.core.exceptions import AlreadyExistsError, NotFoundError, UnauthorizedError
+from app.core.database import get_company_session_factory
+from app.core.exceptions import (
+    AlreadyExistsError,
+    NotFoundError,
+    UnauthorizedError,
+    ValidationError,
+)
+from app.core.migrations import run_company_migrations
 from app.features.company.auth.models import AppUser
+from app.features.company.metadata.cache import invalidate_entity_cache
 from app.features.company.metadata.models import SysEntity, SysField, SysView
 from app.features.company.metadata.schema_manager import SchemaManagerService
 from app.features.master.models import (
@@ -39,6 +45,7 @@ from app.features.master.schemas import (
     MasterModuleStatusUpdate,
     MasterModuleToggleResponse,
     MasterTokenResponse,
+    ModuleSyncResponse,
     ModuleTemplateCreate,
     ModuleTemplateRead,
     ModuleTemplateUpdate,
@@ -127,17 +134,16 @@ async def create_company(
                 company_id=company.id,
                 module_code=tmpl.module_code,
                 is_active=False,
+                template_version=tmpl.version,
             )
         )
 
     await master_db.commit()
 
-    # Initialize isolated company_db metadata tables and initial admin user
-    company_engine = get_company_engine(db_url)
-    async with company_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Initialize isolated company_db metadata tables via Alembic and create initial admin user
+    await run_company_migrations(db_url)
 
-    session_factory = get_company_session_factory(db_url)
+    session_factory = await get_company_session_factory(db_url)
     async with session_factory() as company_db:
         company_db.add(
             AppUser(
@@ -270,6 +276,7 @@ async def update_module_template(
         tmpl.name = payload.name
         tmpl.description = payload.description
         tmpl.blueprint_json = payload.blueprint_json
+        tmpl.version += 1
     await master_db.commit()
     await master_db.refresh(tmpl)
     return ModuleTemplateRead.model_validate(tmpl)
@@ -281,7 +288,7 @@ async def _provision_module_from_template(
     module_code: str,
 ) -> None:
     """Provision SysEntity, SysView, SysField, and physical SQL tables from ModuleTemplate."""
-    session_factory = get_company_session_factory(company.db_url)
+    session_factory = await get_company_session_factory(company.db_url)
     async with session_factory() as company_db:
         existing_entity = (
             await company_db.execute(
@@ -329,6 +336,7 @@ async def _provision_module_from_template(
                     field_type=str(f.get("field_type", "text")),
                     options_json=f.get("options_json"),
                     required=bool(f.get("required", False)),
+                    is_searchable=bool(f.get("is_searchable", False)),
                     sort_order=int(f.get("sort_order", idx + 1)),
                 )
                 company_db.add(field)
@@ -338,6 +346,7 @@ async def _provision_module_from_template(
                 company_db,
                 entity_code,
                 created_fields,
+                company_id=company.id,
             )
 
         await company_db.commit()
@@ -368,12 +377,20 @@ async def set_company_module_status(
             company_id=company_id,
             module_code=module_code,
             is_active=False,
+            template_version=tmpl.version,
         )
         master_db.add(module)
         await master_db.flush()
 
     if payload.is_active:
         await _provision_module_from_template(master_db, company, module_code)
+        tmpl_version = (
+            await master_db.execute(
+                select(ModuleTemplate.version).where(ModuleTemplate.module_code == module_code)
+            )
+        ).scalar_one_or_none()
+        if tmpl_version is not None:
+            module.template_version = tmpl_version
 
     module.is_active = payload.is_active
     await master_db.commit()
@@ -382,6 +399,131 @@ async def set_company_module_status(
         company_id=company_id,
         module_code=module.module_code,
         is_active=module.is_active,
+        template_version=module.template_version,
+    )
+
+
+async def sync_company_module(
+    master_db: AsyncSession,
+    company_id: str,
+    module_code: str,
+) -> ModuleSyncResponse:
+    """Non-destructively sync missing entities, views, and fields from ModuleTemplate."""
+    company = await get_company_or_404(master_db, company_id)
+    module = (
+        await master_db.execute(
+            select(CompanyModule).where(
+                CompanyModule.company_id == company_id,
+                CompanyModule.module_code == module_code,
+            )
+        )
+    ).scalar_one_or_none()
+    if module is None:
+        raise NotFoundError(f"Module '{module_code}' not found for company '{company_id}'")
+    if not module.is_active:
+        raise ValidationError(f"Module '{module_code}' is not active for company '{company_id}'")
+
+    tmpl = (
+        await master_db.execute(
+            select(ModuleTemplate).where(ModuleTemplate.module_code == module_code)
+        )
+    ).scalar_one_or_none()
+    if tmpl is None:
+        raise NotFoundError(f"ModuleTemplate '{module_code}' not found in master_db")
+
+    entities_added = 0
+    fields_added = 0
+    views_added = 0
+
+    session_factory = await get_company_session_factory(company.db_url)
+    async with session_factory() as company_db:
+        entities_bp = tmpl.blueprint_json.get("entities", [])
+        for ent_bp in entities_bp:
+            entity_code = str(ent_bp["code"])
+            existing_entity = (
+                await company_db.execute(select(SysEntity).where(SysEntity.code == entity_code))
+            ).scalar_one_or_none()
+            is_new_entity = existing_entity is None
+            if is_new_entity:
+                company_db.add(
+                    SysEntity(
+                        module_code=module_code,
+                        code=entity_code,
+                        label=str(ent_bp.get("label", entity_code)),
+                        icon=str(ent_bp.get("icon", "file-text")),
+                    )
+                )
+                entities_added += 1
+
+            existing_views = set(
+                (
+                    await company_db.execute(
+                        select(SysView.view_type).where(SysView.entity_code == entity_code)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for v in ent_bp.get("views", []):
+                vtype = str(v["view_type"])
+                if vtype not in existing_views:
+                    company_db.add(
+                        SysView(
+                            entity_code=entity_code,
+                            view_type=vtype,
+                            config_json=dict(v.get("config_json", {})),
+                        )
+                    )
+                    existing_views.add(vtype)
+                    views_added += 1
+
+            existing_field_keys = set(
+                (
+                    await company_db.execute(
+                        select(SysField.key).where(SysField.entity_code == entity_code)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            new_fields: list[SysField] = []
+            for idx, f in enumerate(ent_bp.get("fields", [])):
+                fkey = str(f["key"])
+                if fkey not in existing_field_keys:
+                    field = SysField(
+                        entity_code=entity_code,
+                        key=fkey,
+                        label=str(f.get("label", fkey)),
+                        field_type=str(f.get("field_type", "text")),
+                        options_json=f.get("options_json"),
+                        required=bool(f.get("required", False)),
+                        is_searchable=bool(f.get("is_searchable", False)),
+                        sort_order=int(f.get("sort_order", idx + 1)),
+                    )
+                    company_db.add(field)
+                    new_fields.append(field)
+                    existing_field_keys.add(fkey)
+                    fields_added += 1
+
+            if is_new_entity or new_fields:
+                await SchemaManagerService.ensure_entity_table(
+                    company_db,
+                    entity_code,
+                    new_fields,
+                    company_id=company_id,
+                )
+
+        await company_db.commit()
+
+    module.template_version = tmpl.version
+    await master_db.commit()
+    return ModuleSyncResponse(
+        company_id=company_id,
+        module_code=module_code,
+        entities_added=entities_added,
+        fields_added=fields_added,
+        views_added=views_added,
+        synced_version=tmpl.version,
     )
 
 
@@ -392,7 +534,7 @@ async def create_company_entity(
 ) -> MasterEntityCreateResponse:
     """Create SysEntity, SysView, SysField metadata and the physical SQL table in company_db."""
     company = await get_company_or_404(master_db, company_id)
-    session_factory = get_company_session_factory(company.db_url)
+    session_factory = await get_company_session_factory(company.db_url)
 
     async with session_factory() as company_db:
         existing = (
@@ -420,6 +562,7 @@ async def create_company_entity(
                 field_type=f.field_type,
                 options_json=f.options_json,
                 required=f.required,
+                is_searchable=f.is_searchable,
                 sort_order=f.sort_order or (idx + 1),
             )
             company_db.add(field)
@@ -434,7 +577,12 @@ async def create_company_entity(
                 )
             )
 
-        await SchemaManagerService.ensure_entity_table(company_db, payload.code, created_fields)
+        await SchemaManagerService.ensure_entity_table(
+            company_db,
+            payload.code,
+            created_fields,
+            company_id=company_id,
+        )
         await company_db.commit()
 
     return MasterEntityCreateResponse(
@@ -455,7 +603,7 @@ async def delete_company_entity(
 ) -> None:
     """Delete entity metadata from company_db without dropping the physical table."""
     company = await get_company_or_404(master_db, company_id)
-    session_factory = get_company_session_factory(company.db_url)
+    session_factory = await get_company_session_factory(company.db_url)
 
     async with session_factory() as company_db:
         entity = (
@@ -468,6 +616,7 @@ async def delete_company_entity(
         await company_db.execute(delete(SysView).where(SysView.entity_code == entity_code))
         await company_db.delete(entity)
         await company_db.commit()
+    invalidate_entity_cache(company_id, entity_code)
 
 
 async def add_company_entity_field(
@@ -478,7 +627,7 @@ async def add_company_entity_field(
 ) -> MasterFieldCreateResponse:
     """Add a SysField to an entity and ALTER TABLE ADD COLUMN in company_db."""
     company = await get_company_or_404(master_db, company_id)
-    session_factory = get_company_session_factory(company.db_url)
+    session_factory = await get_company_session_factory(company.db_url)
 
     async with session_factory() as company_db:
         entity = (
@@ -507,10 +656,16 @@ async def add_company_entity_field(
             field_type=payload.field_type,
             options_json=payload.options_json,
             required=payload.required,
+            is_searchable=payload.is_searchable,
             sort_order=payload.sort_order,
         )
         company_db.add(field)
-        await SchemaManagerService.add_field_column(company_db, entity_code, field)
+        await SchemaManagerService.add_field_column(
+            company_db,
+            entity_code,
+            field,
+            company_id=company_id,
+        )
         await company_db.commit()
 
     return MasterFieldCreateResponse(
@@ -520,5 +675,6 @@ async def add_company_entity_field(
         label=payload.label,
         field_type=payload.field_type,
         required=payload.required,
+        is_searchable=payload.is_searchable,
         sort_order=payload.sort_order,
     )
