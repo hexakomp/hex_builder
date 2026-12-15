@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hex_erp/core/network/api_exception.dart';
 import 'package:hex_erp/core/theme/app_theme.dart';
 import 'package:hex_erp/core/widgets/app_badge.dart';
 import 'package:hex_erp/core/widgets/app_button.dart';
@@ -55,6 +56,56 @@ class _DynamicListScreenState extends ConsumerState<DynamicListScreen> {
       return '₹$val';
     }
     return val.toString();
+  }
+
+  Future<void> _confirmDelete(DynamicRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${widget.entityCode} #${record.id}?'),
+        content: const Text(
+          'This record will be removed from active views.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await ref
+          .read(dynamicRecordsProvider(widget.entityCode).notifier)
+          .deleteRecord(record.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Record deleted.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete record: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -313,6 +364,12 @@ class _DynamicListScreenState extends ConsumerState<DynamicListScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
+              const DataColumn(
+                label: Text(
+                  'ACTIONS',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
             rows: [
               for (final record in records)
@@ -338,6 +395,17 @@ class _DynamicListScreenState extends ConsumerState<DynamicListScreen> {
                                 ),
                               ),
                       ),
+                    DataCell(
+                      IconButton(
+                        tooltip: 'Delete record',
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: theme.colorScheme.error,
+                        ),
+                        onPressed: () => _confirmDelete(record),
+                      ),
+                    ),
                   ],
                 ),
             ],
@@ -393,12 +461,25 @@ class _DynamicListScreenState extends ConsumerState<DynamicListScreen> {
                     style: TextStyle(color: textMuted, fontSize: 12.5),
                   )
                 : null,
-            trailing: statusVal != null
-                ? AppBadge(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (statusVal != null)
+                  AppBadge(
                     text: statusVal,
                     variant: _badgeVariantForValue(statusVal),
-                  )
-                : const Icon(Icons.chevron_right),
+                  ),
+                IconButton(
+                  tooltip: 'Delete record',
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: theme.colorScheme.error,
+                  ),
+                  onPressed: () => _confirmDelete(record),
+                ),
+              ],
+            ),
           ),
         );
       },

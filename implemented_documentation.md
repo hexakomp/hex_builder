@@ -48,6 +48,11 @@ The `.agents/` directory documents the phased specification and refactoring of t
    - Embedded `"company_id": company.id` into every company-scoped `access_token` and `refresh_token` issued by `/api/v1/auth/signup`, `/api/v1/auth/login`, `/api/v1/auth/login/pin`, and `/api/v1/auth/refresh`, and enforced strict `company_id == resolved_company.id` verification (`403 Forbidden` on missing or mismatched `company_id`) in `get_current_user`, `/api/v1/auth/refresh`, and `/api/v1/auth/logout` while keeping `get_current_master_user` unaffected.
    - Migrated Flutter token persistence (`auth_token`, `refresh_token`, `master_auth_token`) in `StorageService` from plaintext `SharedPreferences` to `flutter_secure_storage` with automatic legacy key migration on startup and in-memory token cache hydration for synchronous callers.
 
+10. **[implement_change8.md](file:///.agents/implement_change8.md) — Data Integrity & API Completeness:**
+    - Updated `SchemaManagerService` (`sa_column_type`) to map `currency` fields to `sqlalchemy.Numeric(14, 2)` (keeping `number` / `float` on `Float`), updated `build_dynamic_model` to validate `currency` fields as quantized `Decimal` (`CurrencyDecimal`), and formatted `Decimal` values in `RecordResponse.data` as fixed 2-decimal strings (`"123.45"`).
+    - Added the `is_deleted` system column (`Boolean`, `server_default=text("0")`, `nullable=False`) to newly created physical entity tables, added `GET /api/v1/data/{entity_code}/{record_id}` and soft-delete `DELETE /api/v1/data/{entity_code}/{record_id}` (`204 No Content`), filtered out soft-deleted rows in `query_records` and `patch_record`, and added delete actions with confirmation dialogs in Flutter `DynamicListScreen` and `DynamicFormScreen`.
+    - Replaced `POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle` with idempotent `PATCH /api/v1/master/companies/{company_id}/modules/{module_code}` (`MasterModuleStatusUpdate`: `{"is_active": bool}`), and updated `MasterRepository` and `MasterDashboardScreen` accordingly.
+
 ---
 
 ## 3. Codebase Architecture (Point-Wise)
@@ -64,12 +69,12 @@ The `.agents/` directory documents the phased specification and refactoring of t
 - **Master Feature (`src/app/features/master/`):**
   - [models.py](file:///src/app/features/master/models.py): `MasterBase` with `Company` (`companies`), `CompanyModule` (`company_modules`), `ModuleTemplate` (`module_templates`), `SystemConfig` (`system_configs`), and `MasterUser` (`master_users`).
   - [schemas.py](file:///src/app/features/master/schemas.py): Pydantic request/response schemas for master auth, companies, module templates, AI instructions, module toggling, and custom entity/field creation.
-  - [service.py](file:///src/app/features/master/service.py): Master business logic (`authenticate_master`, `list_companies`, `create_company`, `update_company_context`, `get_master_ai_instruction`, `update_master_ai_instruction`, `list_module_templates`, `update_module_template`, `toggle_company_module`, `create_company_entity`, `add_company_entity_field`).
+  - [service.py](file:///src/app/features/master/service.py): Master business logic (`authenticate_master`, `list_companies`, `create_company`, `update_company_context`, `get_master_ai_instruction`, `update_master_ai_instruction`, `list_module_templates`, `update_module_template`, `set_company_module_status`, `create_company_entity`, `add_company_entity_field`).
   - [router.py](file:///src/app/features/master/router.py): Thin `/api/v1/master/...` FastAPI routes delegating to `service.py`.
 - **Company Features (`src/app/features/company/`):**
   - `auth/` ([models.py](file:///src/app/features/company/auth/models.py), [schemas.py](file:///src/app/features/company/auth/schemas.py), [router.py](file:///src/app/features/company/auth/router.py)): `AppUser` (`users`, extending `BaseUser` with `full_name` and `role`), `AppUserCreate`/`AppUserUpdate`/`AppUserRead`, company-bound `auth_router` (`/api/v1/auth/signup`, `/login`, `/login/pin`, `/refresh`, `/logout` embedding and verifying `company_id`), and `hex_fastapi_core` `users_router` wiring.
   - `metadata/` ([models.py](file:///src/app/features/company/metadata/models.py), [schemas.py](file:///src/app/features/company/metadata/schemas.py), [schema_manager.py](file:///src/app/features/company/metadata/schema_manager.py), [service.py](file:///src/app/features/company/metadata/service.py), [router.py](file:///src/app/features/company/metadata/router.py)): `SysEntity`, `SysView`, `SysField` models; `SchemaManagerService` (SQL identifier validation, `CREATE TABLE` / `ALTER TABLE ADD COLUMN` DDL); `metadata_service` (`get_bootstrap_data`, `get_view_config`, `build_dynamic_model`); and `/api/v1/bootstrap` & `/api/v1/views/{entity_code}/{view_type}` routes.
-  - `data/` ([schemas.py](file:///src/app/features/company/data/schemas.py), [service.py](file:///src/app/features/company/data/service.py), [router.py](file:///src/app/features/company/data/router.py)): Physical SQL table reflection (`Table(..., autoload_with=sync_conn)`), `query_records`, `create_record`, `patch_record`, and `/api/v1/data/...` routes.
+  - `data/` ([schemas.py](file:///src/app/features/company/data/schemas.py), [service.py](file:///src/app/features/company/data/service.py), [router.py](file:///src/app/features/company/data/router.py)): Physical SQL table reflection (`Table(..., autoload_with=sync_conn)`), `query_records`, `get_record`, `create_record`, `patch_record`, `delete_record` (soft delete via `is_deleted`), `Decimal` currency formatting, and `/api/v1/data/...` routes.
   - `ai/` ([schemas.py](file:///src/app/features/company/ai/schemas.py), [service.py](file:///src/app/features/company/ai/service.py), [router.py](file:///src/app/features/company/ai/router.py)): `AIAssistRequest` / `AIAssistResponse`, `run_ai_assist` (`AsyncOpenAI` JSON mode with `master_ai_instruction`, `company_context`, and unlocked/locked schemas), and `POST /api/v1/ai/assist`.
 - **Seed Script & Tooling:**
   - [seed.py](file:///src/app/seed.py): Idempotently initializes `master_db` with `hexadmin` (`hexadmin` / `hexadmin123`) and `master_ai_instruction` in `SystemConfig` (no hardcoded module templates).
@@ -87,7 +92,7 @@ The `.agents/` directory documents the phased specification and refactoring of t
 - **Feature Modules (`frontend/lib/features/`):**
   - `auth/`: Company login (password & PIN) + Company ID input, backed by `/auth/login`, `/auth/login/pin`, `/auth/signup`, and `/users/me`.
   - `metadata/`: `bootstrapProvider` and `viewConfigProvider` fetching `/bootstrap` and `/views/:entity/:viewType`.
-  - `entity/`: `DynamicListScreen` (`DataTable` on `>= 800px`, `AppListView` on `< 800px`), `DynamicKanbanScreen` (`LongPressDraggable` + `DragTarget` firing `PATCH /data/:entity/:id`), and `DynamicFormScreen` (dynamic field widgets synced with `activeFormContextProvider`).
+  - `entity/`: `DynamicListScreen` (`DataTable` on `>= 800px`, `AppListView` on `< 800px`, row/card delete with confirmation), `DynamicKanbanScreen` (`LongPressDraggable` + `DragTarget` firing `PATCH /data/:entity/:id`), and `DynamicFormScreen` (dynamic field widgets synced with `activeFormContextProvider` and edit-mode delete with confirmation).
   - `ai_chat/`: `AiChatSidebar`, `aiChatMessagesProvider`, `activeFormContextProvider`, and `AiAssistService` calling `POST /api/v1/ai/assist` and dispatching `open_and_fill` navigation or `patch_form` state updates.
   - `master/`: `MasterLoginScreen`, `MasterDashboardScreen`, `MasterRepository`, and `MasterAuthProvider` for `Hexadmin` operations.
   - `modules/`: Read-only `ModulesScreen` showing active/locked status badges and directing users to `Hexadmin`.
@@ -105,7 +110,7 @@ flowchart TD
     C --> D["Create Company: POST /api/v1/master/companies"]
     D --> E["master.db: Company + CompanyModules (is_active=false)"]
     D --> F["company_db: Core tables (users, sys_entities, sys_views, sys_fields) + admin AppUser"]
-    E --> G["Hexadmin enables module: POST /api/v1/master/companies/{id}/modules/{code}/toggle"]
+    E --> G["Hexadmin sets module status: PATCH /api/v1/master/companies/{id}/modules/{code}"]
     G --> H["Read ModuleTemplate.blueprint_json"]
     H --> I["Insert SysEntity, SysView, SysField into company_db"]
     I --> J["SchemaManagerService: CREATE TABLE in company_db"]
@@ -113,7 +118,7 @@ flowchart TD
 
 1. **Seed (`seed.py`):** Creates `master_db` tables, seeds `hexadmin`, `master_ai_instruction`, and `accounting` / `tickets` `ModuleTemplate` blueprints. No company databases are created.
 2. **Company Onboarding (`POST /api/v1/master/companies`):** Creates `Company` and `CompanyModule` rows (`is_active=False` for every `ModuleTemplate`), initializes the company's isolated DB (`Base.metadata.create_all`), and inserts the initial `admin` `AppUser`.
-3. **Module Activation (`POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle`):** When flipping `False → True`, `_provision_module_from_template` checks if `SysEntity` rows for `module_code` already exist; if not, it reads `ModuleTemplate.blueprint_json`, inserts `SysEntity`, `SysView`, and `SysField` rows, and runs `SchemaManagerService.ensure_entity_table` to create the physical SQL tables. Flipping `True → False` locks API access while preserving existing tables and data.
+3. **Module Activation (`PATCH /api/v1/master/companies/{company_id}/modules/{module_code}`):** Idempotent status update accepting `{"is_active": bool}`. When `is_active` is `True`, `_provision_module_from_template` checks if `SysEntity` rows for `module_code` already exist; if not, it reads `ModuleTemplate.blueprint_json`, inserts `SysEntity`, `SysView`, and `SysField` rows, and runs `SchemaManagerService.ensure_entity_table` to create the physical SQL tables. When `is_active` is `False`, it locks API access while preserving existing tables and data.
 
 ### 4.2 Company User & Metadata-Driven UI Workflow
 
@@ -339,9 +344,18 @@ All endpoints are served under `http://localhost:8000` (default).
 - **Auth:** Master JWT (`hexadmin`)
 - **Output (`204 No Content`):** Deletes the `ModuleTemplate` from `master_db` (`404` if not found; non-destructive to existing company databases).
 
-#### `POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle`
+#### `PATCH /api/v1/master/companies/{company_id}/modules/{module_code}`
 - **Auth:** Master JWT (`hexadmin`)
-- **Input:** Empty body.
+- **Input (`MasterModuleStatusUpdate`):**
+```json
+{
+  "type": "object",
+  "properties": {
+    "is_active": { "type": "boolean" }
+  },
+  "required": ["is_active"]
+}
+```
 - **Output (`200 OK`, `MasterModuleToggleResponse`):**
 ```json
 {
@@ -661,15 +675,23 @@ Provided by `hex_fastapi_core` bound to `get_company_db` (`X-Company-ID` require
 }
 ```
 
+#### `GET /api/v1/data/{entity_code}/{record_id}`
+- **Auth:** Company JWT + `X-Company-ID`
+- **Output (`200 OK`, `RecordResponse`):** Fetches a single non-deleted record by `id` (`403` if module locked; `404` if missing or soft-deleted).
+
 #### `POST /api/v1/data/{entity_code}`
 - **Auth:** Company JWT + `X-Company-ID`
-- **Input:** Dynamic JSON object validated at runtime against the entity's `SysField` definitions (`extra="forbid"`).
-- **Output (`201 Created`, `RecordResponse`):** Created physical row serialized as `RecordResponse`.
+- **Input:** Dynamic JSON object validated at runtime against the entity's `SysField` definitions (`extra="forbid"`). Currency fields are validated as quantized `Decimal` (`Numeric(14, 2)`).
+- **Output (`201 Created`, `RecordResponse`):** Created physical row serialized as `RecordResponse` (with `currency` values serialized as fixed 2-decimal strings).
 
 #### `PATCH /api/v1/data/{entity_code}/{record_id}`
 - **Auth:** Company JWT + `X-Company-ID`
 - **Input:** Partial JSON object of `SysField` keys to update (`extra="forbid"`).
-- **Output (`200 OK`, `RecordResponse`):** Updated physical row serialized as `RecordResponse`.
+- **Output (`200 OK`, `RecordResponse`):** Updated physical row serialized as `RecordResponse` (`404` if missing or soft-deleted).
+
+#### `DELETE /api/v1/data/{entity_code}/{record_id}`
+- **Auth:** Company JWT + `X-Company-ID`
+- **Output (`204 No Content`):** Performs a soft delete (`is_deleted = True`, updates `updated_at`) without dropping data (`404` if missing or already deleted).
 
 ---
 

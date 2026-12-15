@@ -46,11 +46,15 @@ class _MasterDashboardScreenState extends ConsumerState<MasterDashboardScreen>
     );
   }
 
-  Future<void> _toggleModule(String companyId, String moduleCode) async {
+  Future<void> _setModuleStatus(
+    String companyId,
+    String moduleCode,
+    bool isActive,
+  ) async {
     try {
       final active = await ref
           .read(masterRepositoryProvider)
-          .toggleModule(companyId, moduleCode);
+          .setModuleStatus(companyId, moduleCode, isActive: isActive);
       ref.invalidate(masterCompaniesProvider);
       _showSnack(
         'Module "$moduleCode" for $companyId is now ${active ? "Active" : "Locked"}.',
@@ -58,7 +62,7 @@ class _MasterDashboardScreenState extends ConsumerState<MasterDashboardScreen>
     } on ApiException catch (e) {
       _showSnack(e.message);
     } catch (e) {
-      _showSnack('Failed to toggle module: $e');
+      _showSnack('Failed to update module status: $e');
     }
   }
 
@@ -349,8 +353,11 @@ class _MasterDashboardScreenState extends ConsumerState<MasterDashboardScreen>
                         return FilterChip(
                           label: Text(m.moduleCode),
                           selected: m.isActive,
-                          onSelected: (_) =>
-                              _toggleModule(company.id, m.moduleCode),
+                          onSelected: (selected) => _setModuleStatus(
+                            company.id,
+                            m.moduleCode,
+                            selected,
+                          ),
                         );
                       }).toList(),
                     ),

@@ -229,6 +229,65 @@ class _DynamicFormScreenState extends ConsumerState<DynamicFormScreen> {
     }
   }
 
+  Future<void> _confirmDelete() async {
+    final recordId = widget.recordId;
+    if (recordId == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${widget.entityCode} #$recordId?'),
+        content: const Text(
+          'This record will be removed from active views.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await ref
+          .read(dynamicRecordsProvider(widget.entityCode).notifier)
+          .deleteRecord(recordId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Record deleted.')),
+        );
+        context.go('/app/${widget.entityCode}');
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete record: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
   Future<void> _pickDate(FieldSchema field) async {
     final currentText = _controllers[field.key]?.text ?? '';
     final initialDate = DateTime.tryParse(currentText) ?? DateTime.now();
@@ -375,6 +434,20 @@ class _DynamicFormScreenState extends ConsumerState<DynamicFormScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
+                              if (isEdit) ...[
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: theme.colorScheme.error,
+                                    side: BorderSide(
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.delete_outline, size: 18),
+                                  label: const Text('Delete'),
+                                  onPressed: _isSaving ? null : _confirmDelete,
+                                ),
+                                const Spacer(),
+                              ],
                               OutlinedButton(
                                 onPressed: _isSaving
                                     ? null

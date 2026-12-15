@@ -20,7 +20,11 @@ class ApiEndpoints {
   // Dynamic Entity CRUD endpoints
   static String queryRecords(String entityCode) => '/data/$entityCode/query';
   static String createRecord(String entityCode) => '/data/$entityCode';
+  static String getRecord(String entityCode, dynamic recordId) =>
+      '/data/$entityCode/$recordId';
   static String patchRecord(String entityCode, dynamic recordId) =>
+      '/data/$entityCode/$recordId';
+  static String deleteRecord(String entityCode, dynamic recordId) =>
       '/data/$entityCode/$recordId';
 
   // AI Coworker & Text-to-Form Assist endpoint
@@ -32,8 +36,8 @@ class ApiEndpoints {
   static String masterCompanyContext(String companyId) =>
       '/master/companies/$companyId/context';
   static const String masterAiInstruction = '/master/ai-instruction';
-  static String masterToggleModule(String companyId, String moduleCode) =>
-      '/master/companies/$companyId/modules/$moduleCode/toggle';
+  static String masterModuleStatus(String companyId, String moduleCode) =>
+      '/master/companies/$companyId/modules/$moduleCode';
   static String masterCreateEntity(String companyId) =>
       '/master/companies/$companyId/entities';
   static String masterAddEntityField(String companyId, String entityCode) =>

@@ -36,6 +36,7 @@ from app.features.master.schemas import (
     MasterFieldCreate,
     MasterFieldCreateResponse,
     MasterLoginRequest,
+    MasterModuleStatusUpdate,
     MasterModuleToggleResponse,
     MasterTokenResponse,
     ModuleTemplateCreate,
@@ -342,12 +343,13 @@ async def _provision_module_from_template(
         await company_db.commit()
 
 
-async def toggle_company_module(
+async def set_company_module_status(
     master_db: AsyncSession,
     company_id: str,
     module_code: str,
+    payload: MasterModuleStatusUpdate,
 ) -> MasterModuleToggleResponse:
-    """Toggle is_active for a company module and auto-provision tables when enabled."""
+    """Idempotently set is_active for a company module and provision tables when enabled."""
     company = await get_company_or_404(master_db, company_id)
     stmt = select(CompanyModule).where(
         CompanyModule.company_id == company_id,
@@ -370,11 +372,10 @@ async def toggle_company_module(
         master_db.add(module)
         await master_db.flush()
 
-    new_state = not module.is_active
-    if new_state:
+    if payload.is_active:
         await _provision_module_from_template(master_db, company, module_code)
 
-    module.is_active = new_state
+    module.is_active = payload.is_active
     await master_db.commit()
     await master_db.refresh(module)
     return MasterModuleToggleResponse(

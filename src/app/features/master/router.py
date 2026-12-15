@@ -18,6 +18,7 @@ from app.features.master.schemas import (
     MasterFieldCreate,
     MasterFieldCreateResponse,
     MasterLoginRequest,
+    MasterModuleStatusUpdate,
     MasterModuleToggleResponse,
     MasterTokenResponse,
     ModuleTemplateCreate,
@@ -133,18 +134,21 @@ async def delete_module_template(
     await master_service.delete_module_template(master_db, module_code)
 
 
-@router.post(
-    "/companies/{company_id}/modules/{module_code}/toggle",
+@router.patch(
+    "/companies/{company_id}/modules/{module_code}",
     response_model=MasterModuleToggleResponse,
 )
-async def toggle_company_module(
+async def set_company_module_status(
     company_id: str,
     module_code: str,
+    payload: MasterModuleStatusUpdate,
     master_db: AsyncSession = Depends(get_master_db),
     _: MasterUser = Depends(get_current_master_user),
 ) -> MasterModuleToggleResponse:
-    """Toggle is_active for a company module and auto-provision tables when enabled."""
-    return await master_service.toggle_company_module(master_db, company_id, module_code)
+    """Idempotently set is_active for a company module and provision tables when enabled."""
+    return await master_service.set_company_module_status(
+        master_db, company_id, module_code, payload
+    )
 
 
 @router.post(

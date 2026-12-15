@@ -1,9 +1,10 @@
 """Metadata, module entitlement, and dynamic Pydantic schema services."""
 
 from datetime import date
-from typing import Any, Literal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, create_model
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,10 +123,32 @@ async def get_view_config(
     )
 
 
+def _quantize_currency(value: Any) -> Decimal:
+    """Parse numeric or string input into a 2-decimal-place Decimal."""
+    if isinstance(value, bool):
+        raise ValueError("Currency value cannot be a boolean")
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"Invalid currency value: {value!r}") from exc
+    if not dec.is_finite():
+        raise ValueError(f"Currency value must be finite: {value!r}")
+    return dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+CurrencyDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_quantize_currency),
+    PlainSerializer(lambda v: f"{v:.2f}", return_type=str),
+]
+
+
 def _field_python_type(field: SysField) -> Any:
     """Map SysField.field_type to a Python/Pydantic validation type."""
     ftype = field.field_type.lower().strip()
-    if ftype in ("number", "currency", "float"):
+    if ftype == "currency":
+        return CurrencyDecimal
+    if ftype in ("number", "float"):
         return float
     if ftype == "integer":
         return int
