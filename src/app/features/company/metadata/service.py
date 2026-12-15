@@ -3,20 +3,20 @@
 from datetime import date
 from typing import Any, Literal
 
-from hex_fastapi_core import ForbiddenError, NotFoundError
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.company import SysEntity, SysField, SysView
-from app.models.master import Company, CompanyModule
-from app.schemas.metadata import (
+from app.core.exceptions import ForbiddenError, NotFoundError
+from app.features.company.metadata.models import SysEntity, SysField, SysView
+from app.features.company.metadata.schemas import (
     BootstrapResponse,
     EntityNavItem,
     FieldSchema,
     ModuleSchema,
     ViewConfigResponse,
 )
+from app.features.master.models import Company, CompanyModule
 
 
 async def get_active_module_codes(master_db: AsyncSession, company_id: str) -> set[str]:
@@ -86,10 +86,7 @@ async def get_bootstrap_data(
         nav_items.append(item)
         grouped.setdefault(entity.module_code, []).append(item)
 
-    modules = [
-        ModuleSchema(module_code=code, entities=items)
-        for code, items in grouped.items()
-    ]
+    modules = [ModuleSchema(module_code=code, entities=items) for code, items in grouped.items()]
     return BootstrapResponse(
         company_id=company.id,
         company_name=company.name,

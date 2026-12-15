@@ -1,4 +1,4 @@
-"""Master database models for company registry, entitlements, templates, config, and hexadmin auth."""
+"""Master DB models for company registry, entitlements, templates, config, and hexadmin auth."""
 
 from typing import Any
 
@@ -35,9 +35,7 @@ class CompanyModule(MasterBase):
     """Module entitlement flag per company (e.g., accounting, tickets)."""
 
     __tablename__ = "company_modules"
-    __table_args__ = (
-        UniqueConstraint("company_id", "module_code", name="uq_company_module_code"),
-    )
+    __table_args__ = (UniqueConstraint("company_id", "module_code", name="uq_company_module_code"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     company_id: Mapped[str] = mapped_column(

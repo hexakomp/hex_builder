@@ -1,13 +1,9 @@
-"""Hexadmin Master Control Plane endpoints (/api/v1/master/...)."""
+"""Master control plane business logic (onboarding, module toggling, templates, AI config)."""
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, status
 from hex_fastapi_core import (
-    AlreadyExistsError,
     Base,
-    NotFoundError,
-    UnauthorizedError,
     create_access_token,
     hash_secret,
     verify_secret,
@@ -17,21 +13,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.database import (
-    get_company_engine,
-    get_company_session_factory,
-    get_master_db,
-)
-from app.core.security import get_current_master_user
-from app.models.company import AppUser, SysEntity, SysField, SysView
-from app.models.master import (
+from app.core.database import get_company_engine, get_company_session_factory
+from app.core.exceptions import AlreadyExistsError, NotFoundError, UnauthorizedError
+from app.features.company.auth.models import AppUser
+from app.features.company.metadata.models import SysEntity, SysField, SysView
+from app.features.company.metadata.schema_manager import SchemaManagerService
+from app.features.master.models import (
     Company,
     CompanyModule,
     MasterUser,
     ModuleTemplate,
     SystemConfig,
 )
-from app.schemas.master import (
+from app.features.master.schemas import (
     AIInstructionResponse,
     AIInstructionUpdate,
     CompanyContextUpdate,
@@ -47,32 +41,29 @@ from app.schemas.master import (
     ModuleTemplateRead,
     ModuleTemplateUpdate,
 )
-from app.services.schema_manager import SchemaManagerService
-
-router = APIRouter(prefix="/api/v1/master", tags=["master"])
 
 
-async def _get_company_or_404(master_db: AsyncSession, company_id: str) -> Company:
-    stmt = (
-        select(Company)
-        .options(selectinload(Company.modules))
-        .where(Company.id == company_id)
-    )
+async def get_company_or_404(master_db: AsyncSession, company_id: str) -> Company:
+    """Return a Company with its modules loaded, or raise NotFoundError."""
+    stmt = select(Company).options(selectinload(Company.modules)).where(Company.id == company_id)
     company = (await master_db.execute(stmt)).scalar_one_or_none()
     if company is None:
         raise NotFoundError(f"Company '{company_id}' not found")
     return company
 
 
-@router.post("/auth/login", response_model=MasterTokenResponse)
-async def master_login(
+async def authenticate_master(
+    master_db: AsyncSession,
     payload: MasterLoginRequest,
-    master_db: AsyncSession = Depends(get_master_db),
 ) -> MasterTokenResponse:
     """Authenticate hexadmin and return a Master JWT with role='hexadmin'."""
     stmt = select(MasterUser).where(MasterUser.user_id == payload.user_id)
     user = (await master_db.execute(stmt)).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_secret(payload.password, user.password_hash):
+    if (
+        user is None
+        or not user.is_active
+        or not verify_secret(payload.password, user.password_hash)
+    ):
         raise UnauthorizedError("Invalid master credentials")
 
     settings = get_settings()
@@ -84,22 +75,16 @@ async def master_login(
     return MasterTokenResponse(access_token=token)
 
 
-@router.get("/companies", response_model=list[CompanyRead])
-async def list_companies(
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
-) -> list[CompanyRead]:
+async def list_companies(master_db: AsyncSession) -> list[CompanyRead]:
     """List all registered companies and their module entitlements."""
     stmt = select(Company).options(selectinload(Company.modules)).order_by(Company.id.asc())
     companies = list((await master_db.execute(stmt)).scalars().all())
     return [CompanyRead.model_validate(c) for c in companies]
 
 
-@router.post("/companies", response_model=CompanyRead, status_code=status.HTTP_201_CREATED)
 async def create_company(
+    master_db: AsyncSession,
     payload: CompanyCreateRequest,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> CompanyRead:
     """Onboard a new company, initialize its company_db, admin user, and default modules."""
     existing = (
@@ -165,30 +150,24 @@ async def create_company(
         )
         await company_db.commit()
 
-    refreshed = await _get_company_or_404(master_db, company.id)
+    refreshed = await get_company_or_404(master_db, company.id)
     return CompanyRead.model_validate(refreshed)
 
 
-@router.patch("/companies/{company_id}/context", response_model=CompanyRead)
 async def update_company_context(
+    master_db: AsyncSession,
     company_id: str,
     payload: CompanyContextUpdate,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> CompanyRead:
     """Update company_context (company-specific AI instructions and business details)."""
-    company = await _get_company_or_404(master_db, company_id)
+    company = await get_company_or_404(master_db, company_id)
     company.company_context = payload.company_context
     await master_db.commit()
-    refreshed = await _get_company_or_404(master_db, company_id)
+    refreshed = await get_company_or_404(master_db, company_id)
     return CompanyRead.model_validate(refreshed)
 
 
-@router.get("/ai-instruction", response_model=AIInstructionResponse)
-async def get_master_ai_instruction(
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
-) -> AIInstructionResponse:
+async def get_master_ai_instruction(master_db: AsyncSession) -> AIInstructionResponse:
     """Read the global master_ai_instruction from SystemConfig."""
     cfg = (
         await master_db.execute(
@@ -198,11 +177,9 @@ async def get_master_ai_instruction(
     return AIInstructionResponse(value=cfg.value if cfg else "")
 
 
-@router.put("/ai-instruction", response_model=AIInstructionResponse)
 async def update_master_ai_instruction(
+    master_db: AsyncSession,
     payload: AIInstructionUpdate,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> AIInstructionResponse:
     """Update the global master_ai_instruction in SystemConfig."""
     cfg = (
@@ -219,23 +196,17 @@ async def update_master_ai_instruction(
     return AIInstructionResponse(value=cfg.value)
 
 
-@router.get("/module-templates", response_model=list[ModuleTemplateRead])
-async def list_module_templates(
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
-) -> list[ModuleTemplateRead]:
+async def list_module_templates(master_db: AsyncSession) -> list[ModuleTemplateRead]:
     """List all reusable ModuleTemplate blueprints in master_db."""
     stmt = select(ModuleTemplate).order_by(ModuleTemplate.module_code.asc())
     templates = list((await master_db.execute(stmt)).scalars().all())
     return [ModuleTemplateRead.model_validate(t) for t in templates]
 
 
-@router.put("/module-templates/{module_code}", response_model=ModuleTemplateRead)
 async def update_module_template(
+    master_db: AsyncSession,
     module_code: str,
     payload: ModuleTemplateUpdate,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> ModuleTemplateRead:
     """Create or update a ModuleTemplate blueprint in master_db."""
     tmpl = (
@@ -328,18 +299,13 @@ async def _provision_module_from_template(
         await company_db.commit()
 
 
-@router.post(
-    "/companies/{company_id}/modules/{module_code}/toggle",
-    response_model=MasterModuleToggleResponse,
-)
 async def toggle_company_module(
+    master_db: AsyncSession,
     company_id: str,
     module_code: str,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> MasterModuleToggleResponse:
     """Toggle is_active for a company module and auto-provision tables when enabled."""
-    company = await _get_company_or_404(master_db, company_id)
+    company = await get_company_or_404(master_db, company_id)
     stmt = select(CompanyModule).where(
         CompanyModule.company_id == company_id,
         CompanyModule.module_code == module_code,
@@ -362,19 +328,13 @@ async def toggle_company_module(
     )
 
 
-@router.post(
-    "/companies/{company_id}/entities",
-    response_model=MasterEntityCreateResponse,
-    status_code=status.HTTP_201_CREATED,
-)
 async def create_company_entity(
+    master_db: AsyncSession,
     company_id: str,
     payload: MasterEntityCreateRequest,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> MasterEntityCreateResponse:
     """Create SysEntity, SysView, SysField metadata and the physical SQL table in company_db."""
-    company = await _get_company_or_404(master_db, company_id)
+    company = await get_company_or_404(master_db, company_id)
     session_factory = get_company_session_factory(company.db_url)
 
     async with session_factory() as company_db:
@@ -382,7 +342,9 @@ async def create_company_entity(
             await company_db.execute(select(SysEntity).where(SysEntity.code == payload.code))
         ).scalar_one_or_none()
         if existing is not None:
-            raise AlreadyExistsError(f"Entity '{payload.code}' already exists for company '{company_id}'")
+            raise AlreadyExistsError(
+                f"Entity '{payload.code}' already exists for company '{company_id}'"
+            )
 
         entity = SysEntity(
             module_code=payload.module_code,
@@ -429,20 +391,14 @@ async def create_company_entity(
     )
 
 
-@router.post(
-    "/companies/{company_id}/entities/{entity_code}/fields",
-    response_model=MasterFieldCreateResponse,
-    status_code=status.HTTP_201_CREATED,
-)
 async def add_company_entity_field(
+    master_db: AsyncSession,
     company_id: str,
     entity_code: str,
     payload: MasterFieldCreate,
-    master_db: AsyncSession = Depends(get_master_db),
-    _: MasterUser = Depends(get_current_master_user),
 ) -> MasterFieldCreateResponse:
     """Add a SysField to an entity and ALTER TABLE ADD COLUMN in company_db."""
-    company = await _get_company_or_404(master_db, company_id)
+    company = await get_company_or_404(master_db, company_id)
     session_factory = get_company_session_factory(company.db_url)
 
     async with session_factory() as company_db:

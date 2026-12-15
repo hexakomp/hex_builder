@@ -5,17 +5,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from hex_fastapi_core import (
-    build_auth_router,
-    build_user_router,
-    register_exception_handlers,
-)
 
 from app.core.config import get_settings
-from app.core.database import dispose_all_engines, get_company_db
-from app.core.security import get_current_user, user_service
-from app.routers import ai, data, master, metadata
-from app.schemas.user import AppUserCreate, AppUserRead, AppUserUpdate
+from app.core.database import dispose_all_engines
+from app.core.exceptions import register_exception_handlers
+from app.features.company.ai.router import router as ai_router
+from app.features.company.auth.router import auth_router, users_router
+from app.features.company.data.router import router as data_router
+from app.features.company.metadata.router import router as metadata_router
+from app.features.master.router import router as master_router
 
 settings = get_settings()
 
@@ -43,31 +41,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(master.router)
-app.include_router(
-    build_auth_router(
-        auth_config=settings.to_auth_config(),
-        get_db=get_company_db,
-        user_service=user_service,
-        prefix="/api/v1/auth",
-        create_schema=AppUserCreate,
-        read_schema=AppUserRead,
-    )
-)
-app.include_router(
-    build_user_router(
-        service=user_service,
-        get_db=get_company_db,
-        get_current_user=get_current_user,
-        create_schema=AppUserCreate,
-        update_schema=AppUserUpdate,
-        read_schema=AppUserRead,
-        prefix="/api/v1/users",
-    )
-)
-app.include_router(metadata.router)
-app.include_router(data.router)
-app.include_router(ai.router)
+app.include_router(master_router)
+app.include_router(auth_router)
+app.include_router(users_router)
+app.include_router(metadata_router)
+app.include_router(data_router)
+app.include_router(ai_router)
 
 
 @app.get("/health", tags=["health"])

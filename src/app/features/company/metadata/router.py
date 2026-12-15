@@ -5,10 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_company_db, get_master_db, resolve_company
 from app.core.security import get_current_user
-from app.models.company import AppUser
-from app.models.master import Company
-from app.schemas.metadata import BootstrapResponse, ViewConfigResponse
-from app.services.metadata_service import get_bootstrap_data, get_view_config
+from app.features.company.auth.models import AppUser
+from app.features.company.metadata.schemas import BootstrapResponse, ViewConfigResponse
+from app.features.company.metadata.service import get_bootstrap_data, get_view_config
+from app.features.master.models import Company
 
 router = APIRouter(prefix="/api/v1", tags=["metadata"])
 

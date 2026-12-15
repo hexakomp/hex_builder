@@ -7,7 +7,7 @@ from hex_fastapi_core import hash_secret
 from sqlalchemy import select
 
 from app.core.database import dispose_all_engines, master_engine, master_session_factory
-from app.models.master import MasterBase, MasterUser, ModuleTemplate, SystemConfig
+from app.features.master.models import MasterBase, MasterUser, ModuleTemplate, SystemConfig
 
 _ACCOUNTING_BLUEPRINT: dict[str, Any] = {
     "entities": [
