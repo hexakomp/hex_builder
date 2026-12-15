@@ -34,7 +34,7 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
 
 ## Tech Stack
 
-- **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), Alembic, `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn.
+- **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), Alembic, `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn, `pytest`, `pytest-asyncio`, `httpx`, `ruff`.
 - **Frontend:** Flutter (Web, Windows, Android, iOS), Riverpod (`flutter_riverpod`), GoRouter (`go_router`), `http`, `flutter_secure_storage`, `shared_preferences`.
 
 ---
@@ -59,6 +59,10 @@ hex_builder/
 │   │   └── company/            # auth, metadata (+ cache, schema_manager), data, ai
 │   ├── main.py                 # FastAPI app entrypoint
 │   └── seed.py                 # Clean-slate master_db seed script
+├── tests/                      # Automated pytest backend API suite (isolated tmp_path SQLite DBs)
+│   ├── conftest.py             # Isolated DB fixtures, AsyncClient, auth helpers
+│   ├── master/                 # Master Control Plane API tests
+│   └── company/                # Auth isolation, metadata/CRUD, and mocked AI assist tests
 ├── .env.example                # Environment variable template
 ├── pyproject.toml              # Python dependencies & scripts
 ├── implemented_documentation.md  # Detailed technical & API JSON schema documentation
@@ -103,6 +107,14 @@ hex_builder/
    uv run uvicorn app.main:app --reload --port 8000
    ```
    Open `http://localhost:8000/docs` to explore the interactive Swagger UI, or `http://localhost:8000/health` to verify liveness.
+
+5. **Run backend tests & lint checks:**
+   ```bash
+   uv run pytest -v
+   uv run ruff check src/ tests/
+   uv run ruff format --check src/ tests/
+   ```
+   All tests run against isolated per-test `tmp_path` SQLite databases (never touching `data/`) and mock `AsyncOpenAI` for zero external network calls.
 
 ### 2. Frontend Setup (Flutter)
 
