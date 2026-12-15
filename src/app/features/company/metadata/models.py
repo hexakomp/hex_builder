@@ -1,22 +1,13 @@
-"""Company database models (users and metadata schema)."""
+"""Company database metadata models (entities, views, fields)."""
 
 from typing import Any
 
-from hex_fastapi_core import Base, BaseUser, IDMixin, TimestampMixin
+from hex_fastapi_core import Base, IDMixin, TimestampMixin
 from sqlalchemy import JSON, Boolean, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 _JSON_VARIANT = JSON().with_variant(JSONB(), "postgresql")
-
-
-class AppUser(BaseUser):
-    """Company-scoped application user extending hex_fastapi_core BaseUser."""
-
-    __tablename__ = "users"
-
-    full_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    role: Mapped[str] = mapped_column(String(32), nullable=False, default="staff")
 
 
 class SysEntity(IDMixin, TimestampMixin, Base):
@@ -34,9 +25,7 @@ class SysView(IDMixin, TimestampMixin, Base):
     """UI view configuration (list, form, kanban) for an entity."""
 
     __tablename__ = "sys_views"
-    __table_args__ = (
-        UniqueConstraint("entity_code", "view_type", name="uq_sys_view_entity_type"),
-    )
+    __table_args__ = (UniqueConstraint("entity_code", "view_type", name="uq_sys_view_entity_type"),)
 
     entity_code: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     view_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -47,14 +36,14 @@ class SysField(IDMixin, TimestampMixin, Base):
     """Dynamic field definition for an entity."""
 
     __tablename__ = "sys_fields"
-    __table_args__ = (
-        UniqueConstraint("entity_code", "key", name="uq_sys_field_entity_key"),
-    )
+    __table_args__ = (UniqueConstraint("entity_code", "key", name="uq_sys_field_entity_key"),)
 
     entity_code: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     label: Mapped[str] = mapped_column(String(120), nullable=False)
     field_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    options_json: Mapped[list[str] | None] = mapped_column(_JSON_VARIANT, nullable=True, default=None)
+    options_json: Mapped[list[str] | None] = mapped_column(
+        _JSON_VARIANT, nullable=True, default=None
+    )
     required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

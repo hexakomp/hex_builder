@@ -18,7 +18,7 @@ class CustomDialog {
     final successColor = semantic?.success ?? kSuccessColor;
     final dialogTheme = theme.dialogTheme;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: dialogTheme.shape ??
@@ -66,7 +66,7 @@ class CustomDialog {
     final dangerColor = semantic?.danger ?? kDangerColor;
     final dialogTheme = theme.dialogTheme;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: dialogTheme.shape ??
@@ -118,7 +118,7 @@ class CustomDialog {
     final warningColor = semantic?.warning ?? kWarningColor;
     final dialogTheme = theme.dialogTheme;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: dialogTheme.shape ??
@@ -167,7 +167,7 @@ class CustomDialog {
     final semantic = theme.extension<AppSemanticColors>();
     final dialogTheme = theme.dialogTheme;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: dialogTheme.shape ??

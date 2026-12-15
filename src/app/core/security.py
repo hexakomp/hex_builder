@@ -3,8 +3,6 @@
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from hex_fastapi_core import (
-    ForbiddenError,
-    UnauthorizedError,
     UserService,
     build_get_current_user,
     decode_access_token,
@@ -14,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_company_db, get_master_db
-from app.models.company import AppUser
-from app.models.master import MasterUser
+from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.features.company.auth.models import AppUser
+from app.features.master.models import MasterUser
 
 _settings = get_settings()
 _bearer_scheme = HTTPBearer(auto_error=False)

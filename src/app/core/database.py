@@ -4,7 +4,6 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 
 from fastapi import Depends, Header, Request
-from hex_fastapi_core import NotFoundError, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -14,7 +13,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import get_settings
-from app.models.master import Company
+from app.core.exceptions import NotFoundError, ValidationError
+from app.features.master.models import Company
 
 _settings = get_settings()
 

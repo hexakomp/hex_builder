@@ -4,7 +4,7 @@ An AI-powered, multi-company, metadata-driven ERP platform built with **FastAPI*
 
 Hex Builder ERP enables a central **Hexadmin** control plane to onboard isolated companies, toggle modular business capabilities (`Accounting`, `Ticket Management`, or custom entities) on demand, dynamically provision real physical SQL tables, and provide every company with a context-aware **AI Coworker & Text-to-Form Copilot**.
 
-For full architectural details, workflows, and complete API JSON schemas, see [implemented_documention.md](file:///implemented_documention.md).
+For full architectural details, workflows, and complete API JSON schemas, see [implemented_documentation.md](file:///implemented_documentation.md).
 
 ---
 
@@ -55,7 +55,7 @@ hex_builder/
 │   └── seed.py                 # Clean-slate master_db seed script
 ├── .env.example                # Environment variable template
 ├── pyproject.toml              # Python dependencies & scripts
-├── implemented_documention.md  # Detailed technical & API JSON schema documentation
+├── implemented_documentation.md  # Detailed technical & API JSON schema documentation
 └── README.md
 ```
 

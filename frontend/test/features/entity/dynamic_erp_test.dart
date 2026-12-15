@@ -188,7 +188,7 @@ void main() {
             'action': 'chat_reply',
             'reply': 'Default currency is INR.',
             'target_entity': null,
-            'patch_data': {},
+            'patch_data': <String, dynamic>{},
           }),
           200,
         );

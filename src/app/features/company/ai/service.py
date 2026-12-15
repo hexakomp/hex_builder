@@ -3,16 +3,16 @@
 import json
 from typing import Any
 
-from hex_fastapi_core import NotFoundError, ValidationError
 from openai import AsyncOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.company import SysEntity, SysField
-from app.models.master import Company, SystemConfig
-from app.schemas.ai import AIAssistRequest, AIAssistResponse
-from app.services.metadata_service import get_active_module_codes, get_entity_fields
+from app.core.exceptions import NotFoundError, ValidationError
+from app.features.company.ai.schemas import AIAssistRequest, AIAssistResponse
+from app.features.company.metadata.models import SysEntity, SysField
+from app.features.company.metadata.service import get_active_module_codes, get_entity_fields
+from app.features.master.models import Company, SystemConfig
 
 
 def _format_entity_schema(entity: SysEntity, fields: list[SysField]) -> dict[str, Any]:
@@ -58,12 +58,12 @@ async def run_ai_assist(
 
     active_modules = await get_active_module_codes(master_db, company.id)
     master_ai_instruction = await _get_master_ai_instruction(master_db)
-    company_context = (company.company_context or "").strip() or "No additional company context provided."
+    company_context = (
+        company.company_context or ""
+    ).strip() or "No additional company context provided."
 
     all_entities = list(
-        (await company_db.execute(select(SysEntity).order_by(SysEntity.id.asc())))
-        .scalars()
-        .all()
+        (await company_db.execute(select(SysEntity).order_by(SysEntity.id.asc()))).scalars().all()
     )
     all_fields = list(
         (
@@ -103,7 +103,10 @@ async def run_ai_assist(
         if entity.module_code not in active_modules:
             return AIAssistResponse(
                 action="module_locked",
-                reply=f"Sorry, the '{entity.module_code}' module is currently locked for {company.name}. Please contact your administrator to enable it.",
+                reply=(
+                    f"Sorry, the '{entity.module_code}' module is currently locked for "
+                    f"{company.name}. Please contact your administrator to enable it."
+                ),
                 target_entity=entity.code,
                 patch_data={},
             )
@@ -115,31 +118,39 @@ async def run_ai_assist(
             f"Currently Open Form ({entity.code}):\n{json.dumps(active_schema, indent=2)}\n\n"
             f"Current Form Data:\n{json.dumps(payload.current_data, indent=2)}\n\n"
             "Instructions:\n"
-            "1. For greetings, general ERP questions, or questions about the company's products, policies, or workflows: "
-            'set `action` to "chat_reply", `target_entity` to null, `patch_data` to {}, and answer helpfully in `reply` using Company Business Context.\n'
+            "1. For greetings, general ERP questions, or questions about the company's products, "
+            "policies, or workflows: "
+            'set `action` to "chat_reply", `target_entity` to null, `patch_data` to {}, '
+            "and answer helpfully in `reply` using Company Business Context.\n"
             "2. When asked to fill or edit fields on the open form: "
             'set `action` to "patch_form", `target_entity` to "' + entity.code + '", '
-            "extract ONLY new or modified fields into `patch_data` (do NOT repeat unchanged fields from Current Form Data; "
-            "respect dropdown `options` exactly and format dates as YYYY-MM-DD), and confirm what was filled/changed in `reply`.\n"
+            "extract ONLY new or modified fields into `patch_data` (do NOT repeat unchanged "
+            "fields from Current Form Data; respect dropdown `options` exactly and format dates "
+            "as YYYY-MM-DD), and confirm what was filled/changed in `reply`.\n"
             "Respond strictly as a JSON object with keys:\n"
-            '{"action": "chat_reply" | "patch_form", "reply": string, "target_entity": string | null, "patch_data": {...}}.'
+            '{"action": "chat_reply" | "patch_form", "reply": string, '
+            '"target_entity": string | null, "patch_data": {...}}.'
         )
     else:
         system_prompt = (
             f"{base_context}\n\n"
-            f"Locked Modules/Entities (cannot be opened):\n{json.dumps(locked_entities, indent=2)}\n\n"
+            "Locked Modules/Entities (cannot be opened):\n"
+            f"{json.dumps(locked_entities, indent=2)}\n\n"
             "Instructions:\n"
-            "1. For greetings, general ERP questions, or questions about the company's products, policies, or workflows: "
-            'set `action` to "chat_reply", `target_entity` to null, `patch_data` to {}, and answer helpfully in `reply` using Company Business Context.\n'
+            "1. For greetings, general ERP questions, or questions about the company's products, "
+            "policies, or workflows: "
+            'set `action` to "chat_reply", `target_entity` to null, `patch_data` to {}, '
+            "and answer helpfully in `reply` using Company Business Context.\n"
             "2. If asked to create or open a record for a LOCKED module/entity: "
-            'set `action` to "module_locked", `target_entity` to that entity_code, `patch_data` to {}, '
-            "and explain politely in `reply` that the module is locked.\n"
+            'set `action` to "module_locked", `target_entity` to that entity_code, '
+            "`patch_data` to {}, and explain politely in `reply` that the module is locked.\n"
             "3. When asked to create a record for an unlocked entity: "
             'set `action` to "open_and_fill", `target_entity` to the matching `entity_code`, '
-            "extract field values into `patch_data` matching the schema keys/types/dropdown options (dates as YYYY-MM-DD), "
-            "and confirm what fields were filled in `reply`.\n"
+            "extract field values into `patch_data` matching the schema keys/types/dropdown "
+            "options (dates as YYYY-MM-DD), and confirm what fields were filled in `reply`.\n"
             "Respond strictly as a JSON object with keys:\n"
-            '{"action": "chat_reply" | "open_and_fill" | "module_locked", "reply": string, "target_entity": string | null, "patch_data": {...}}.'
+            '{"action": "chat_reply" | "open_and_fill" | "module_locked", "reply": string, '
+            '"target_entity": string | null, "patch_data": {...}}.'
         )
 
     client = AsyncOpenAI(

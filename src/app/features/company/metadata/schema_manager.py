@@ -3,7 +3,6 @@
 import re
 from collections.abc import Iterable
 
-from hex_fastapi_core import ValidationError
 from sqlalchemy import (
     Boolean,
     Column,
@@ -24,7 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy.types import TypeEngine
 
-from app.models.company import SysField
+from app.core.exceptions import ValidationError
+from app.features.company.metadata.models import SysField
 
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _RESERVED_COLUMNS = {"id", "created_at", "updated_at"}
@@ -33,9 +33,7 @@ _RESERVED_COLUMNS = {"id", "created_at", "updated_at"}
 def validate_identifier(name: str, kind: str = "identifier") -> str:
     """Validate SQL table or column identifier to prevent injection and collisions."""
     if not _IDENTIFIER_RE.match(name):
-        raise ValidationError(
-            f"Invalid {kind} '{name}': must match ^[a-z][a-z0-9_]{{0,62}}$"
-        )
+        raise ValidationError(f"Invalid {kind} '{name}': must match ^[a-z][a-z0-9_]{{0,62}}$")
     return name
 
 
