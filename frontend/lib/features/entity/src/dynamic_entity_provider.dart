@@ -61,6 +61,15 @@ class DynamicRecordsNotifier
     return updated;
   }
 
+  Future<void> deleteRecord(int recordId) async {
+    await _repository.deleteRecord(entityCode, recordId);
+    final current = state.valueOrNull ?? [];
+    state = AsyncValue.data([
+      for (final item in current)
+        if (item.id != recordId) item,
+    ]);
+  }
+
   /// Optimistically updates record data in UI and fires PATCH to backend.
   /// Reverts to previous state if the API call fails.
   Future<void> optimisticPatch(

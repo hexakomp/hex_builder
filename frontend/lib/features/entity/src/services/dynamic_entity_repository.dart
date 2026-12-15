@@ -54,6 +54,22 @@ class DynamicEntityRepository {
     return DynamicRecord.fromJson(response);
   }
 
+  Future<DynamicRecord> getRecord(
+    String entityCode,
+    int recordId,
+  ) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.getRecord(entityCode, recordId),
+    );
+
+    if (response is! Map<String, dynamic>) {
+      throw const ApiException(
+        message: 'Invalid get response format from server.',
+      );
+    }
+    return DynamicRecord.fromJson(response);
+  }
+
   Future<DynamicRecord> patchRecord(
     String entityCode,
     int recordId,
@@ -70,5 +86,14 @@ class DynamicEntityRepository {
       );
     }
     return DynamicRecord.fromJson(response);
+  }
+
+  Future<void> deleteRecord(
+    String entityCode,
+    int recordId,
+  ) async {
+    await _apiClient.delete(
+      ApiEndpoints.deleteRecord(entityCode, recordId),
+    );
   }
 }

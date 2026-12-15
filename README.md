@@ -17,13 +17,13 @@ For full architectural details, workflows, and complete API JSON schemas, see [i
   - Starts with `master.db` only (`hexadmin` + module blueprints).
   - Enabling a module for a company automatically provisions `SysEntity`, `SysView`, and `SysField` metadata and creates real physical SQL tables (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`) via `SchemaManagerService`.
 - **Metadata-Driven Dynamic CRUD & Views:**
-  - Runtime Pydantic validation (`pydantic.create_model`) and SQLAlchemy table reflection for `query`, `create`, and `patch` operations.
-  - Dynamic Flutter renderers for **List** (`DataTable` on desktop, card list on mobile), **Kanban** (drag-and-drop status updates), and **Form** views.
+  - Runtime Pydantic validation (`pydantic.create_model` with `Decimal` currency precision) and SQLAlchemy table reflection (`Numeric(14, 2)` currency columns, `is_deleted` soft-delete system column) for `query`, `get`, `create`, `patch`, and soft-`delete` operations.
+  - Dynamic Flutter renderers for **List** (`DataTable` on desktop, card list on mobile, with delete confirmation), **Kanban** (drag-and-drop status updates), and **Form** views (with edit-mode delete action).
 - **Unified AI Coworker & Text-to-Form Copilot (`POST /api/v1/ai/assist`):**
   - Combines global `master_ai_instruction`, company-specific `company_context`, and unlocked entity schemas.
   - Handles general business/ERP Q&A (`chat_reply`), opening & pre-filling forms from natural language (`open_and_fill`), patching open forms without overwriting manual edits (`patch_form`), and module-lock awareness (`module_locked`).
 - **Hexadmin Master Control Plane (`/master`):**
-  - Dedicated portal and JWT-protected API (`/api/v1/master/...`) to create companies, toggle modules, edit `ModuleTemplate` blueprints, customize AI instructions, and add custom entities/fields.
+  - Dedicated portal and JWT-protected API (`/api/v1/master/...`) to create companies, idempotently activate/deactivate modules, edit `ModuleTemplate` blueprints, customize AI instructions, and add custom entities/fields.
 
 ---
 

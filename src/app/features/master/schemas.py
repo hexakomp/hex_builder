@@ -108,8 +108,14 @@ class AIInstructionUpdate(BaseModel):
     value: str
 
 
+class MasterModuleStatusUpdate(BaseModel):
+    """Payload for PATCH /api/v1/master/companies/{company_id}/modules/{module_code}."""
+
+    is_active: bool
+
+
 class MasterModuleToggleResponse(BaseSchema):
-    """Response for POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle."""
+    """Response for PATCH /api/v1/master/companies/{company_id}/modules/{module_code}."""
 
     company_id: str
     module_code: str

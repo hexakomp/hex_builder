@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     Integer,
     MetaData,
+    Numeric,
     String,
     Table,
     Text,
@@ -27,7 +28,7 @@ from app.core.exceptions import ValidationError
 from app.features.company.metadata.models import SysField
 
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
-_RESERVED_COLUMNS = {"id", "created_at", "updated_at"}
+_RESERVED_COLUMNS = {"id", "created_at", "updated_at", "is_deleted"}
 
 
 def validate_identifier(name: str, kind: str = "identifier") -> str:
@@ -40,7 +41,9 @@ def validate_identifier(name: str, kind: str = "identifier") -> str:
 def sa_column_type(field_type: str) -> TypeEngine[object]:
     """Map SysField.field_type to a SQLAlchemy column type."""
     ftype = field_type.lower().strip()
-    if ftype in ("number", "currency", "float"):
+    if ftype == "currency":
+        return Numeric(14, 2)
+    if ftype in ("number", "float"):
         return Float()
     if ftype == "integer":
         return Integer()
@@ -86,6 +89,13 @@ class SchemaManagerService:
                     DateTime(timezone=True),
                     server_default=func.now(),
                     onupdate=func.now(),
+                    nullable=False,
+                ),
+                Column(
+                    "is_deleted",
+                    Boolean,
+                    server_default=text("0"),
+                    default=False,
                     nullable=False,
                 ),
             ]

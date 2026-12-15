@@ -266,7 +266,8 @@ void main() {
           200,
         );
       }
-      if (request.url.path.endsWith('/master/companies/demo-company/modules/tickets/toggle')) {
+      if (request.url.path.endsWith('/master/companies/demo-company/modules/tickets') &&
+          request.method == 'PATCH') {
         return http.Response(
           jsonEncode({
             'company_id': 'demo-company',
@@ -290,7 +291,11 @@ void main() {
     expect(companies.length, equals(1));
     expect(companies.first.id, equals('demo-company'));
 
-    final isActive = await repo.toggleModule('demo-company', 'tickets');
+    final isActive = await repo.setModuleStatus(
+      'demo-company',
+      'tickets',
+      isActive: false,
+    );
     expect(isActive, isFalse);
   });
 }

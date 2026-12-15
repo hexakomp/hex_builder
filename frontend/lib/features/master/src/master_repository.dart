@@ -82,13 +82,18 @@ class MasterRepository {
     return MasterCompany.fromJson(response);
   }
 
-  Future<bool> toggleModule(String companyId, String moduleCode) async {
-    final response = await _apiClient.post(
-      ApiEndpoints.masterToggleModule(companyId, moduleCode),
+  Future<bool> setModuleStatus(
+    String companyId,
+    String moduleCode, {
+    required bool isActive,
+  }) async {
+    final response = await _apiClient.patch(
+      ApiEndpoints.masterModuleStatus(companyId, moduleCode),
       headers: _masterHeaders(),
+      body: {'is_active': isActive},
     );
     if (response is! Map<String, dynamic>) {
-      throw const ApiException(message: 'Invalid module toggle response.');
+      throw const ApiException(message: 'Invalid module status response.');
     }
     return response['is_active'] == true;
   }
