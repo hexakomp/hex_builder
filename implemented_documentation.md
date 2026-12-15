@@ -37,6 +37,9 @@ The `.agents/` directory documents the phased specification and refactoring of t
    - Refactored `tenant_id` / `X-Tenant-ID` to `company_id` / `X-Company-ID` in `StorageService`, `ApiClient`, and Login UI.
    - Moved AI Copilot into the right-hand `ai_chat` side panel wired to `activeFormContextProvider` (`open_and_fill`, `patch_form`, `chat_reply`, `module_locked`).
    - Made `/modules` read-only for company users and built `/master/login` and `/master` (`MasterDashboardScreen`) for `Hexadmin`.
+7. **[implement_change5.md](file:///.agents/implement_change5.md) — Repo Hygiene & Feature-First Backend Refactor:**
+   - Added `*.db` / `*.sqlite*` to `.gitignore`, configured `ruff` linting & formatting in `pyproject.toml`, enabled strict analyzer modes (`strict-casts`, `strict-inference`, `strict-raw-types`) and lint rules (`always_declare_return_types`, `unawaited_futures`) in `frontend/analysis_options.yaml`, and renamed `implemented_documention.md` to `implemented_documentation.md`.
+   - Reorganized `src/app/` from layer-based folders (`models/`, `routers/`, `schemas/`, `services/`) into `core/` (including `exceptions.py`) and feature-first modules under `features/master/` and `features/company/` (`auth/`, `metadata/`, `data/`, `ai/`), extracting master business logic into `features/master/service.py`.
 
 ---
 
@@ -46,20 +49,24 @@ The `.agents/` directory documents the phased specification and refactoring of t
 
 - **Configuration & App Entry:**
   - [config.py](file:///src/app/core/config.py): `Settings` (`pydantic-settings`) loading `.env` for `APP_NAME`, `DEBUG`, `MASTER_DATABASE_URL`, `COMPANY_DB_DIR`, `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and `CORS_ORIGINS`.
-  - [main.py](file:///src/app/main.py): Initializes `FastAPI`, registers `hex_fastapi_core` exception handlers and CORS middleware, mounts `master.router`, `build_auth_router` (`/api/v1/auth`), `build_user_router` (`/api/v1/users`), `metadata.router`, `data.router`, `ai.router`, and `GET /health`. Disposes all SQLAlchemy engines on shutdown.
-- **Database & Security:**
+  - [main.py](file:///src/app/main.py): Initializes `FastAPI`, calls `register_exception_handlers(app)` and adds CORS middleware, mounts `master_router`, `auth_router` (`/api/v1/auth`), `users_router` (`/api/v1/users`), `metadata_router`, `data_router`, `ai_router`, and `GET /health`. Disposes all SQLAlchemy engines on shutdown.
+- **Core (`src/app/core/`):**
   - [database.py](file:///src/app/core/database.py): Manages `master_engine` / `master_session_factory` and caches per-company `AsyncEngine` and `async_sessionmaker` instances in `_company_engines` / `_company_session_factories`. `resolve_company` resolves `Company` from `X-Company-ID` header (or host subdomain), and `get_company_db` yields an `AsyncSession` for that company's DB.
   - [security.py](file:///src/app/core/security.py): Configures `user_service = UserService(AppUser)`, `get_current_user` (company-scoped JWT), `require_admin_user`, and `get_current_master_user` (validates Master JWT with `role == "hexadmin"` against `master_db.MasterUser`).
-- **Database Models:**
-  - [master.py](file:///src/app/models/master.py): `MasterBase` with `Company` (`companies`), `CompanyModule` (`company_modules`), `ModuleTemplate` (`module_templates`), `SystemConfig` (`system_configs`), and `MasterUser` (`master_users`).
-  - [company.py](file:///src/app/models/company.py): `hex_fastapi_core.Base` models for `AppUser` (`users`, extending `BaseUser` with `full_name` and `role`), `SysEntity` (`sys_entities`), `SysView` (`sys_views`), and `SysField` (`sys_fields`).
-- **Services:**
-  - [schema_manager.py](file:///src/app/services/schema_manager.py): `SchemaManagerService` validates SQL identifiers (`^[a-z][a-z0-9_]{0,62}$`), maps `SysField.field_type` (`number`/`currency`/`float` → `Float`, `integer` → `Integer`, `boolean` → `Boolean`, `date` → `Date`, `textarea` → `Text`, default → `String(255)`), and runs `CREATE TABLE` (with `id`, `created_at`, `updated_at`) or `ALTER TABLE ADD COLUMN`.
-  - [metadata_service.py](file:///src/app/services/metadata_service.py): Checks `CompanyModule.is_active`, builds `/bootstrap` navigation (`get_bootstrap_data`), fetches `/views/{entity_code}/{view_type}` (`get_view_config`), and constructs runtime Pydantic validation models (`build_dynamic_model`) using `pydantic.create_model` with `ConfigDict(extra="forbid")`.
-  - [data_service.py](file:///src/app/services/data_service.py): Reflects physical SQL tables via `Table(entity_code, MetaData(), autoload_with=sync_conn)` and executes `query_records` (case-insensitive `ilike` search across non-system columns, exact/case-insensitive filters, pagination), `create_record`, and `patch_record`.
-  - [ai_service.py](file:///src/app/services/ai_service.py): `run_ai_assist` fetches `master_ai_instruction`, `company.company_context`, and unlocked/locked entity schemas, builds the system prompt (branching on whether `active_entity` is open), and calls `AsyncOpenAI.chat.completions.create` with `response_format={"type": "json_object"}` and `temperature=0`.
-- **Seed Script:**
+  - [exceptions.py](file:///src/app/core/exceptions.py): Centralizes and re-exports `hex_fastapi_core` exception classes (`AlreadyExistsError`, `ForbiddenError`, `NotFoundError`, `UnauthorizedError`, `ValidationError`) and `register_exception_handlers`.
+- **Master Feature (`src/app/features/master/`):**
+  - [models.py](file:///src/app/features/master/models.py): `MasterBase` with `Company` (`companies`), `CompanyModule` (`company_modules`), `ModuleTemplate` (`module_templates`), `SystemConfig` (`system_configs`), and `MasterUser` (`master_users`).
+  - [schemas.py](file:///src/app/features/master/schemas.py): Pydantic request/response schemas for master auth, companies, module templates, AI instructions, module toggling, and custom entity/field creation.
+  - [service.py](file:///src/app/features/master/service.py): Master business logic (`authenticate_master`, `list_companies`, `create_company`, `update_company_context`, `get_master_ai_instruction`, `update_master_ai_instruction`, `list_module_templates`, `update_module_template`, `toggle_company_module`, `create_company_entity`, `add_company_entity_field`).
+  - [router.py](file:///src/app/features/master/router.py): Thin `/api/v1/master/...` FastAPI routes delegating to `service.py`.
+- **Company Features (`src/app/features/company/`):**
+  - `auth/` ([models.py](file:///src/app/features/company/auth/models.py), [schemas.py](file:///src/app/features/company/auth/schemas.py), [router.py](file:///src/app/features/company/auth/router.py)): `AppUser` (`users`, extending `BaseUser` with `full_name` and `role`), `AppUserCreate`/`AppUserUpdate`/`AppUserRead`, and `hex_fastapi_core` `auth_router` & `users_router` wiring.
+  - `metadata/` ([models.py](file:///src/app/features/company/metadata/models.py), [schemas.py](file:///src/app/features/company/metadata/schemas.py), [schema_manager.py](file:///src/app/features/company/metadata/schema_manager.py), [service.py](file:///src/app/features/company/metadata/service.py), [router.py](file:///src/app/features/company/metadata/router.py)): `SysEntity`, `SysView`, `SysField` models; `SchemaManagerService` (SQL identifier validation, `CREATE TABLE` / `ALTER TABLE ADD COLUMN` DDL); `metadata_service` (`get_bootstrap_data`, `get_view_config`, `build_dynamic_model`); and `/api/v1/bootstrap` & `/api/v1/views/{entity_code}/{view_type}` routes.
+  - `data/` ([schemas.py](file:///src/app/features/company/data/schemas.py), [service.py](file:///src/app/features/company/data/service.py), [router.py](file:///src/app/features/company/data/router.py)): Physical SQL table reflection (`Table(..., autoload_with=sync_conn)`), `query_records`, `create_record`, `patch_record`, and `/api/v1/data/...` routes.
+  - `ai/` ([schemas.py](file:///src/app/features/company/ai/schemas.py), [service.py](file:///src/app/features/company/ai/service.py), [router.py](file:///src/app/features/company/ai/router.py)): `AIAssistRequest` / `AIAssistResponse`, `run_ai_assist` (`AsyncOpenAI` JSON mode with `master_ai_instruction`, `company_context`, and unlocked/locked schemas), and `POST /api/v1/ai/assist`.
+- **Seed Script & Tooling:**
   - [seed.py](file:///src/app/seed.py): Idempotently initializes `master_db` with `hexadmin` (`hexadmin` / `hexadmin123`), `master_ai_instruction` in `SystemConfig`, and two `ModuleTemplate` rows (`accounting` for `invoices`, `tickets` for `tickets` including `kanban` view).
+  - [pyproject.toml](file:///pyproject.toml): Manages dependencies via `uv`, includes `ruff` as a dev dependency with `[tool.ruff]` rules (`E`, `F`, `I`, `UP`, `B`, `SIM`, line length `100`, target `py312`).
 
 ### 3.2 Frontend (`frontend/lib/`)
 

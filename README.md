@@ -45,12 +45,11 @@ hex_builder/
 │   │   ├── core/               # Config, ApiClient, StorageService, Theme, AppShell
 │   │   └── features/           # auth, metadata, entity, ai_chat, master, modules, dashboard
 │   └── pubspec.yaml
-├── src/app/                    # FastAPI backend
-│   ├── core/                   # Settings, two-tier DB routing, JWT & Hexadmin security
-│   ├── models/                 # MasterBase & Company SQLAlchemy models
-│   ├── routers/                # master, metadata, data, ai (+ hex_fastapi_core auth/users)
-│   ├── schemas/                # Pydantic request/response schemas
-│   ├── services/               # SchemaManagerService, metadata, data, and AI services
+├── src/app/                    # FastAPI backend (feature-first)
+│   ├── core/                   # Settings, two-tier DB routing, security, exceptions
+│   ├── features/
+│   │   ├── master/             # Hexadmin control plane (models, schemas, service, router)
+│   │   └── company/            # auth, metadata (+ schema_manager), data, ai
 │   ├── main.py                 # FastAPI app entrypoint
 │   └── seed.py                 # Clean-slate master_db seed script
 ├── .env.example                # Environment variable template
