@@ -1,0 +1,30 @@
+[project]
+name = "hex-builder"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Here and Now AI CTO", email = "cto@hereandnowai.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "asyncpg>=0.32.0",
+    "hex-fastapi-core",
+    "openai>=3.69.1",
+    "pydantic-settings>=2.16.4",
+    "uvicorn>=0.57.0",
+]
+
+[project.scripts]
+hex-builder-seed = "app.seed:seed"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+
+[tool.uv.sources]
+hex-fastapi-core = { git = "https://github.com/hexakomp/hex-python-template.git" }

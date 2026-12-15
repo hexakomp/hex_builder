@@ -1,0 +1,125 @@
+# Hex Builder ERP
+
+An AI-powered, multi-company, metadata-driven ERP platform built with **FastAPI** (Python 3.12+) and **Flutter** (`hex_erp`).
+
+Hex Builder ERP enables a central **Hexadmin** control plane to onboard isolated companies, toggle modular business capabilities (`Accounting`, `Ticket Management`, or custom entities) on demand, dynamically provision real physical SQL tables, and provide every company with a context-aware **AI Coworker & Text-to-Form Copilot**.
+
+For full architectural details, workflows, and complete API JSON schemas, see [implemented_documention.md](file:///implemented_documention.md).
+
+---
+
+## Features
+
+- **Two-Tier Multi-Company Database Isolation:**
+  - **Master DB (`master_db`):** Stores registered companies, module entitlements, reusable `ModuleTemplate` blueprints, global AI system instructions, and `Hexadmin` credentials.
+  - **Isolated Company DBs (`company_db`):** Each company gets its own SQLite or PostgreSQL database resolved per request via the `X-Company-ID` header or subdomain.
+- **Clean-Slate On-Demand Provisioning:**
+  - Starts with `master.db` only (`hexadmin` + module blueprints).
+  - Enabling a module for a company automatically provisions `SysEntity`, `SysView`, and `SysField` metadata and creates real physical SQL tables (`CREATE TABLE` / `ALTER TABLE ADD COLUMN`) via `SchemaManagerService`.
+- **Metadata-Driven Dynamic CRUD & Views:**
+  - Runtime Pydantic validation (`pydantic.create_model`) and SQLAlchemy table reflection for `query`, `create`, and `patch` operations.
+  - Dynamic Flutter renderers for **List** (`DataTable` on desktop, card list on mobile), **Kanban** (drag-and-drop status updates), and **Form** views.
+- **Unified AI Coworker & Text-to-Form Copilot (`POST /api/v1/ai/assist`):**
+  - Combines global `master_ai_instruction`, company-specific `company_context`, and unlocked entity schemas.
+  - Handles general business/ERP Q&A (`chat_reply`), opening & pre-filling forms from natural language (`open_and_fill`), patching open forms without overwriting manual edits (`patch_form`), and module-lock awareness (`module_locked`).
+- **Hexadmin Master Control Plane (`/master`):**
+  - Dedicated portal and JWT-protected API (`/api/v1/master/...`) to create companies, toggle modules, edit `ModuleTemplate` blueprints, customize AI instructions, and add custom entities/fields.
+
+---
+
+## Tech Stack
+
+- **Backend:** Python >= 3.12, FastAPI, `hex-fastapi-core`, SQLAlchemy (async), `aiosqlite` / `asyncpg`, Pydantic v2, OpenAI SDK (`AsyncOpenAI`), `uv`, Uvicorn.
+- **Frontend:** Flutter (Web, Windows, Android, iOS), Riverpod (`flutter_riverpod`), GoRouter (`go_router`), `http`, `shared_preferences`.
+
+---
+
+## Project Structure
+
+```text
+hex_builder/
+├── .agents/                    # Architecture & incremental implementation specs
+├── data/                       # Local SQLite databases (master.db & companies/*.db)
+├── frontend/                   # Flutter cross-platform application (hex_erp)
+│   ├── lib/
+│   │   ├── core/               # Config, ApiClient, StorageService, Theme, AppShell
+│   │   └── features/           # auth, metadata, entity, ai_chat, master, modules, dashboard
+│   └── pubspec.yaml
+├── src/app/                    # FastAPI backend
+│   ├── core/                   # Settings, two-tier DB routing, JWT & Hexadmin security
+│   ├── models/                 # MasterBase & Company SQLAlchemy models
+│   ├── routers/                # master, metadata, data, ai (+ hex_fastapi_core auth/users)
+│   ├── schemas/                # Pydantic request/response schemas
+│   ├── services/               # SchemaManagerService, metadata, data, and AI services
+│   ├── main.py                 # FastAPI app entrypoint
+│   └── seed.py                 # Clean-slate master_db seed script
+├── .env.example                # Environment variable template
+├── pyproject.toml              # Python dependencies & scripts
+├── implemented_documention.md  # Detailed technical & API JSON schema documentation
+└── README.md
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Python 3.12+** and **[uv](https://docs.astral.sh/uv/)**
+- **Flutter SDK** (for running the frontend)
+- An **OpenAI-compatible API key** (optional, required for `/api/v1/ai/assist`)
+
+### 1. Backend Setup
+
+1. **Configure environment variables:**
+   Copy `.env.example` to `.env` and set `LLM_API_KEY` (and `JWT_SECRET_KEY` for non-dev environments):
+   ```bash
+   cp .env.example .env
+   ```
+
+2. **Install dependencies:**
+   ```bash
+   uv sync
+   ```
+
+3. **Initialize the Master Database (clean slate):**
+   ```bash
+   uv run python -m app.seed
+   ```
+   This initializes `data/master.db` with:
+   - Default Master Admin: `hexadmin` / `hexadmin123`
+   - Default `master_ai_instruction`
+   - Module blueprints: `accounting` (`invoices`) and `tickets` (`tickets`)
+
+4. **Start the FastAPI server:**
+   ```bash
+   uv run uvicorn app.main:app --reload --port 8000
+   ```
+   Open `http://localhost:8000/docs` to explore the interactive Swagger UI, or `http://localhost:8000/health` to verify liveness.
+
+### 2. Frontend Setup (Flutter)
+
+1. **Install Flutter packages:**
+   ```bash
+   cd frontend
+   flutter pub get
+   ```
+
+2. **Run the app:**
+   - **Web (Chrome):**
+     ```bash
+     flutter run -d chrome
+     ```
+   - **Windows Desktop:**
+     ```bash
+     flutter run -d windows
+     ```
+   *(Override the backend URL if needed using `--dart-define=API_BASE_URL=http://localhost:8000/api/v1`.)*
+
+### 3. Quick Onboarding Walkthrough
+
+1. Open the app and navigate to **`/master/login`** (or use the Master Portal link).
+2. Sign in with **`hexadmin`** / **`hexadmin123`**.
+3. In the **Hexadmin Master Dashboard**, create a new company (e.g., `acme`, name `Acme Corp`, subdomain `acme`, admin `admin` / `admin123`).
+4. Toggle **Accounting** and/or **Tickets** **ON** for the new company — this automatically provisions the metadata and creates the physical SQL tables in `data/companies/acme.db`.
+5. Sign out of Master Portal, go to **`/login`**, enter **Company ID** `acme` and your company admin credentials, and start creating invoices, managing tickets on the Kanban board, or chatting with the right-hand **AI Copilot**.
