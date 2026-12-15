@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # Two-tier database (SQLite fallback for local dev; override with postgresql+asyncpg:// in .env)
     MASTER_DATABASE_URL: str = "sqlite+aiosqlite:///./data/master.db"
     COMPANY_DB_DIR: str = "./data/companies"
+    MAX_COMPANY_ENGINES: int = Field(default=50, ge=1)
 
     # JWT Authentication
     JWT_SECRET_KEY: str = Field(

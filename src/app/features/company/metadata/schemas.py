@@ -13,6 +13,7 @@ class FieldSchema(BaseSchema):
     field_type: str
     options_json: list[str] | None = None
     required: bool = False
+    is_searchable: bool = False
     sort_order: int = 0
 
 

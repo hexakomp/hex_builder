@@ -34,7 +34,7 @@ async def query_entity_records(
 ) -> PaginatedResponse[RecordResponse]:
     """Query physical table rows with search text, filters, and pagination."""
     await ensure_entity_unlocked(master_db, company_db, company.id, entity_code)
-    return await query_records(company_db, entity_code, payload)
+    return await query_records(company_db, entity_code, payload, company_id=company.id)
 
 
 @router.post(
@@ -53,7 +53,7 @@ async def create_entity_record(
     """Validate payload dynamically against SysField definitions and insert into physical table."""
     await ensure_entity_unlocked(master_db, company_db, company.id, entity_code)
     fields = await get_entity_fields(company_db, entity_code)
-    return await create_record(company_db, entity_code, fields, payload)
+    return await create_record(company_db, entity_code, fields, payload, company_id=company.id)
 
 
 @router.get("/{entity_code}/{record_id}", response_model=RecordResponse)
@@ -67,7 +67,7 @@ async def get_entity_record(
 ) -> RecordResponse:
     """Fetch a single non-deleted record by ID from the entity's physical SQL table."""
     await ensure_entity_unlocked(master_db, company_db, company.id, entity_code)
-    return await get_record(company_db, entity_code, record_id)
+    return await get_record(company_db, entity_code, record_id, company_id=company.id)
 
 
 @router.patch("/{entity_code}/{record_id}", response_model=RecordResponse)
@@ -83,7 +83,9 @@ async def patch_entity_record(
     """Partially update columns in the entity's physical SQL table."""
     await ensure_entity_unlocked(master_db, company_db, company.id, entity_code)
     fields = await get_entity_fields(company_db, entity_code)
-    return await patch_record(company_db, entity_code, record_id, fields, payload)
+    return await patch_record(
+        company_db, entity_code, record_id, fields, payload, company_id=company.id
+    )
 
 
 @router.delete(
@@ -100,4 +102,4 @@ async def delete_entity_record(
 ) -> None:
     """Soft-delete a record in the entity's physical SQL table."""
     await ensure_entity_unlocked(master_db, company_db, company.id, entity_code)
-    await delete_record(company_db, entity_code, record_id)
+    await delete_record(company_db, entity_code, record_id, company_id=company.id)

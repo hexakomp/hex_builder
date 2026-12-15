@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.types import TypeEngine
 
 from app.core.exceptions import ValidationError
+from app.features.company.metadata.cache import invalidate_entity_cache
 from app.features.company.metadata.models import SysField
 
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -103,7 +104,12 @@ class SchemaManagerService:
             for field in field_list:
                 if field.key not in seen_keys:
                     columns.append(
-                        Column(field.key, sa_column_type(field.field_type), nullable=True)
+                        Column(
+                            field.key,
+                            sa_column_type(field.field_type),
+                            nullable=True,
+                            index=bool(field.is_searchable),
+                        )
                     )
                     seen_keys.add(field.key)
 
@@ -120,6 +126,13 @@ class SchemaManagerService:
                 sync_conn.execute(
                     text(f'ALTER TABLE "{entity_code}" ADD COLUMN "{field.key}" {col_type_sql}')
                 )
+                if field.is_searchable:
+                    sync_conn.execute(
+                        text(
+                            f'CREATE INDEX IF NOT EXISTS "ix_{entity_code}_{field.key}" '
+                            f'ON "{entity_code}" ("{field.key}")'
+                        )
+                    )
                 existing_cols.add(field.key)
 
     @classmethod
@@ -128,13 +141,17 @@ class SchemaManagerService:
         session_or_engine: AsyncSession | AsyncEngine,
         entity_code: str,
         fields: Iterable[SysField],
+        *,
+        company_id: str | None = None,
     ) -> None:
         """Create the physical table if missing, or add any missing SysField columns."""
+        field_list = list(fields)
         if isinstance(session_or_engine, AsyncEngine):
             async with session_or_engine.begin() as conn:
-                await conn.run_sync(cls._sync_ensure_table, entity_code, list(fields))
+                await conn.run_sync(cls._sync_ensure_table, entity_code, field_list)
         else:
-            await session_or_engine.run_sync(cls._sync_ensure_table, entity_code, list(fields))
+            await session_or_engine.run_sync(cls._sync_ensure_table, entity_code, field_list)
+        invalidate_entity_cache(company_id, entity_code)
 
     @classmethod
     async def add_field_column(
@@ -142,6 +159,13 @@ class SchemaManagerService:
         session_or_engine: AsyncSession | AsyncEngine,
         entity_code: str,
         field: SysField,
+        *,
+        company_id: str | None = None,
     ) -> None:
         """Ensure the physical table exists and has the column for the given SysField."""
-        await cls.ensure_entity_table(session_or_engine, entity_code, [field])
+        await cls.ensure_entity_table(
+            session_or_engine,
+            entity_code,
+            [field],
+            company_id=company_id,
+        )

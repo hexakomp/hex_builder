@@ -46,4 +46,5 @@ class SysField(IDMixin, TimestampMixin, Base):
         _JSON_VARIANT, nullable=True, default=None
     )
     required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_searchable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

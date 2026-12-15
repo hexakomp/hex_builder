@@ -1,5 +1,6 @@
 """Two-tier async database engine and session management (Master + Company)."""
 
+from collections import OrderedDict
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -43,26 +44,37 @@ master_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
     expire_on_commit=False,
 )
 
-_company_engines: dict[str, AsyncEngine] = {}
-_company_session_factories: dict[str, async_sessionmaker[AsyncSession]] = {}
+_company_engines: OrderedDict[str, AsyncEngine] = OrderedDict()
+_company_session_factories: OrderedDict[str, async_sessionmaker[AsyncSession]] = OrderedDict()
 
 
-def get_company_session_factory(db_url: str) -> async_sessionmaker[AsyncSession]:
-    """Return a cached async_sessionmaker for the given company database URL."""
-    if db_url not in _company_session_factories:
-        engine = _create_engine(db_url)
-        _company_engines[db_url] = engine
-        _company_session_factories[db_url] = async_sessionmaker(
-            bind=engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-        )
-    return _company_session_factories[db_url]
+async def get_company_session_factory(db_url: str) -> async_sessionmaker[AsyncSession]:
+    """Return a cached async_sessionmaker for the given company database URL using LRU."""
+    if db_url in _company_session_factories:
+        _company_engines.move_to_end(db_url)
+        _company_session_factories.move_to_end(db_url)
+        return _company_session_factories[db_url]
+
+    max_engines = max(1, get_settings().MAX_COMPANY_ENGINES)
+    while len(_company_engines) >= max_engines:
+        evicted_url, evicted_engine = _company_engines.popitem(last=False)
+        _company_session_factories.pop(evicted_url, None)
+        await evicted_engine.dispose()
+
+    engine = _create_engine(db_url)
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    _company_engines[db_url] = engine
+    _company_session_factories[db_url] = session_factory
+    return session_factory
 
 
-def get_company_engine(db_url: str) -> AsyncEngine:
+async def get_company_engine(db_url: str) -> AsyncEngine:
     """Return the cached AsyncEngine for the given company database URL."""
-    get_company_session_factory(db_url)
+    await get_company_session_factory(db_url)
     return _company_engines[db_url]
 
 
@@ -109,6 +121,6 @@ async def get_company_db(
     company: Company = Depends(resolve_company),
 ) -> AsyncGenerator[AsyncSession, None]:
     """Yield an AsyncSession bound to the resolved company's isolated database."""
-    session_factory = get_company_session_factory(company.db_url)
+    session_factory = await get_company_session_factory(company.db_url)
     async with session_factory() as session:
         yield session

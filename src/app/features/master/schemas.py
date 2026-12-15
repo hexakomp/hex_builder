@@ -26,6 +26,7 @@ class CompanyModuleRead(BaseSchema):
 
     module_code: str
     is_active: bool
+    template_version: int = 1
 
 
 class CompanyRead(BaseSchema):
@@ -59,6 +60,7 @@ class ModuleTemplateRead(BaseSchema):
     module_code: str
     name: str
     description: str
+    version: int = 1
     blueprint_json: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -120,6 +122,18 @@ class MasterModuleToggleResponse(BaseSchema):
     company_id: str
     module_code: str
     is_active: bool
+    template_version: int = 1
+
+
+class ModuleSyncResponse(BaseSchema):
+    """Response for POST /api/v1/master/companies/{company_id}/modules/{module_code}/sync."""
+
+    company_id: str
+    module_code: str
+    entities_added: int
+    fields_added: int
+    views_added: int
+    synced_version: int
 
 
 class MasterFieldCreate(BaseModel):
@@ -130,6 +144,7 @@ class MasterFieldCreate(BaseModel):
     field_type: str = Field(..., min_length=1, max_length=32)
     options_json: list[str] | None = None
     required: bool = False
+    is_searchable: bool = False
     sort_order: int = 0
 
 
@@ -194,4 +209,5 @@ class MasterFieldCreateResponse(BaseSchema):
     label: str
     field_type: str
     required: bool
+    is_searchable: bool = False
     sort_order: int
