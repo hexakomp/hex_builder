@@ -11,7 +11,7 @@ _JSON_VARIANT = JSON().with_variant(JSONB(), "postgresql")
 
 
 class SysEntity(IDMixin, TimestampMixin, Base):
-    """Metadata definition for a business entity (e.g., invoices, tickets)."""
+    """Metadata definition for a dynamic business entity."""
 
     __tablename__ = "sys_entities"
 

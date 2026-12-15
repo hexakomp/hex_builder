@@ -274,6 +274,19 @@ class _MasterDashboardScreenState extends ConsumerState<MasterDashboardScreen>
             ],
           ),
           const SizedBox(height: 16),
+          if (companies.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: theme.cardTheme.color ?? theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(kRadius),
+                border: Border.all(color: border),
+              ),
+              child: Text(
+                'No companies registered yet. Click "Onboard Company" to create one.',
+                style: TextStyle(fontSize: 13.5, color: textMuted),
+              ),
+            ),
           for (final company in companies)
             Container(
               margin: const EdgeInsets.only(bottom: 16),
@@ -323,18 +336,24 @@ class _MasterDashboardScreenState extends ConsumerState<MasterDashboardScreen>
                     ),
                   ],
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: company.modules.map((m) {
-                      return FilterChip(
-                        label: Text(m.moduleCode),
-                        selected: m.isActive,
-                        onSelected: (_) =>
-                            _toggleModule(company.id, m.moduleCode),
-                      );
-                    }).toList(),
-                  ),
+                  if (company.modules.isEmpty)
+                    Text(
+                      'No module templates available yet.',
+                      style: TextStyle(fontSize: 12.5, color: textMuted),
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: company.modules.map((m) {
+                        return FilterChip(
+                          label: Text(m.moduleCode),
+                          selected: m.isActive,
+                          onSelected: (_) =>
+                              _toggleModule(company.id, m.moduleCode),
+                        );
+                      }).toList(),
+                    ),
                 ],
               ),
             ),
@@ -442,8 +461,8 @@ class _SchemaBuilderTab extends ConsumerStatefulWidget {
 }
 
 class _SchemaBuilderTabState extends ConsumerState<_SchemaBuilderTab> {
-  String _selectedCompanyId = 'demo-company';
-  final _moduleCodeCtrl = TextEditingController(text: 'accounting');
+  String _selectedCompanyId = '';
+  final _moduleCodeCtrl = TextEditingController();
   final _entityCodeCtrl = TextEditingController();
   final _entityLabelCtrl = TextEditingController();
   final _fieldKeyCtrl = TextEditingController();
@@ -551,12 +570,17 @@ class _SchemaBuilderTabState extends ConsumerState<_SchemaBuilderTab> {
                       onChanged: (v) {
                         if (v != null) setState(() => _selectedCompanyId = v);
                       },
+                    )
+                  else
+                    const Text(
+                      'No companies registered yet. Onboard a company first.',
+                      style: TextStyle(fontSize: 13),
                     ),
                   const SizedBox(height: 12),
                   AppTextField(
                     controller: _moduleCodeCtrl,
                     label: 'Module Code',
-                    placeholder: 'accounting',
+                    placeholder: 'module_code',
                   ),
                   const SizedBox(height: 12),
                   AppTextField(

@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_config.dart';
 
 /// Storage service wrapping [SharedPreferences] for persistent key-value data.
 class StorageService {
@@ -59,8 +60,9 @@ class StorageService {
 
   Future<bool> removeMasterAuthToken() => _prefs.remove(_keyMasterToken);
 
-  /// Company ID methods (defaults to demo-company)
-  String getCompanyId() => _prefs.getString(_keyCompanyId) ?? 'demo-company';
+  /// Company ID methods
+  String getCompanyId() =>
+      _prefs.getString(_keyCompanyId) ?? AppConfig.defaultCompanyId;
 
   Future<bool> setCompanyId(String companyId) =>
       _prefs.setString(_keyCompanyId, companyId);

@@ -20,6 +20,7 @@ from app.features.master.schemas import (
     MasterLoginRequest,
     MasterModuleToggleResponse,
     MasterTokenResponse,
+    ModuleTemplateCreate,
     ModuleTemplateRead,
     ModuleTemplateUpdate,
 )
@@ -94,6 +95,20 @@ async def list_module_templates(
     return await master_service.list_module_templates(master_db)
 
 
+@router.post(
+    "/module-templates",
+    response_model=ModuleTemplateRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_module_template(
+    payload: ModuleTemplateCreate,
+    master_db: AsyncSession = Depends(get_master_db),
+    _: MasterUser = Depends(get_current_master_user),
+) -> ModuleTemplateRead:
+    """Create a new ModuleTemplate blueprint in master_db (409 if module_code exists)."""
+    return await master_service.create_module_template(master_db, payload)
+
+
 @router.put("/module-templates/{module_code}", response_model=ModuleTemplateRead)
 async def update_module_template(
     module_code: str,
@@ -103,6 +118,19 @@ async def update_module_template(
 ) -> ModuleTemplateRead:
     """Create or update a ModuleTemplate blueprint in master_db."""
     return await master_service.update_module_template(master_db, module_code, payload)
+
+
+@router.delete(
+    "/module-templates/{module_code}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_module_template(
+    module_code: str,
+    master_db: AsyncSession = Depends(get_master_db),
+    _: MasterUser = Depends(get_current_master_user),
+) -> None:
+    """Delete a ModuleTemplate from master_db (non-destructive to company databases)."""
+    await master_service.delete_module_template(master_db, module_code)
 
 
 @router.post(
@@ -132,6 +160,20 @@ async def create_company_entity(
 ) -> MasterEntityCreateResponse:
     """Create SysEntity, SysView, SysField metadata and the physical SQL table in company_db."""
     return await master_service.create_company_entity(master_db, company_id, payload)
+
+
+@router.delete(
+    "/companies/{company_id}/entities/{entity_code}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_company_entity(
+    company_id: str,
+    entity_code: str,
+    master_db: AsyncSession = Depends(get_master_db),
+    _: MasterUser = Depends(get_current_master_user),
+) -> None:
+    """Delete entity metadata from company_db (preserves physical SQL table)."""
+    await master_service.delete_company_entity(master_db, company_id, entity_code)
 
 
 @router.post(

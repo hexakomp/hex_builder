@@ -8,7 +8,7 @@ from hex_fastapi_core import (
     hash_secret,
     verify_secret,
 )
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -38,6 +38,7 @@ from app.features.master.schemas import (
     MasterLoginRequest,
     MasterModuleToggleResponse,
     MasterTokenResponse,
+    ModuleTemplateCreate,
     ModuleTemplateRead,
     ModuleTemplateUpdate,
 )
@@ -203,6 +204,48 @@ async def list_module_templates(master_db: AsyncSession) -> list[ModuleTemplateR
     return [ModuleTemplateRead.model_validate(t) for t in templates]
 
 
+async def create_module_template(
+    master_db: AsyncSession,
+    payload: ModuleTemplateCreate,
+) -> ModuleTemplateRead:
+    """Create a new ModuleTemplate blueprint in master_db (409 if module_code exists)."""
+    existing = (
+        await master_db.execute(
+            select(ModuleTemplate).where(ModuleTemplate.module_code == payload.module_code)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise AlreadyExistsError(f"ModuleTemplate '{payload.module_code}' already exists")
+
+    tmpl = ModuleTemplate(
+        module_code=payload.module_code,
+        name=payload.name,
+        description=payload.description,
+        blueprint_json=payload.blueprint_json,
+    )
+    master_db.add(tmpl)
+    await master_db.commit()
+    await master_db.refresh(tmpl)
+    return ModuleTemplateRead.model_validate(tmpl)
+
+
+async def delete_module_template(
+    master_db: AsyncSession,
+    module_code: str,
+) -> None:
+    """Delete a ModuleTemplate from master_db without touching existing company databases."""
+    tmpl = (
+        await master_db.execute(
+            select(ModuleTemplate).where(ModuleTemplate.module_code == module_code)
+        )
+    ).scalar_one_or_none()
+    if tmpl is None:
+        raise NotFoundError(f"ModuleTemplate '{module_code}' not found")
+
+    await master_db.delete(tmpl)
+    await master_db.commit()
+
+
 async def update_module_template(
     master_db: AsyncSession,
     module_code: str,
@@ -312,7 +355,20 @@ async def toggle_company_module(
     )
     module = (await master_db.execute(stmt)).scalar_one_or_none()
     if module is None:
-        raise NotFoundError(f"Module '{module_code}' not found for company '{company_id}'")
+        tmpl = (
+            await master_db.execute(
+                select(ModuleTemplate).where(ModuleTemplate.module_code == module_code)
+            )
+        ).scalar_one_or_none()
+        if tmpl is None:
+            raise NotFoundError(f"Module '{module_code}' not found for company '{company_id}'")
+        module = CompanyModule(
+            company_id=company_id,
+            module_code=module_code,
+            is_active=False,
+        )
+        master_db.add(module)
+        await master_db.flush()
 
     new_state = not module.is_active
     if new_state:
@@ -389,6 +445,28 @@ async def create_company_entity(
         fields_created=len(payload.fields),
         views_created=len(payload.views),
     )
+
+
+async def delete_company_entity(
+    master_db: AsyncSession,
+    company_id: str,
+    entity_code: str,
+) -> None:
+    """Delete entity metadata from company_db without dropping the physical table."""
+    company = await get_company_or_404(master_db, company_id)
+    session_factory = get_company_session_factory(company.db_url)
+
+    async with session_factory() as company_db:
+        entity = (
+            await company_db.execute(select(SysEntity).where(SysEntity.code == entity_code))
+        ).scalar_one_or_none()
+        if entity is None:
+            raise NotFoundError(f"Entity '{entity_code}' not found for company '{company_id}'")
+
+        await company_db.execute(delete(SysField).where(SysField.entity_code == entity_code))
+        await company_db.execute(delete(SysView).where(SysView.entity_code == entity_code))
+        await company_db.delete(entity)
+        await company_db.commit()
 
 
 async def add_company_entity_field(

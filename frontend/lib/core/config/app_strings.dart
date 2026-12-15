@@ -50,7 +50,7 @@ class AppStrings {
   static const String noEntitiesFound = 'No entities found.';
 
   // ── Dashboard metrics ─────────────────────────────────────────────────────────
-  /// Customize these for your domain (e.g. 'CUSTOMERS', 'ORDERS', 'INVOICES').
+  /// Customize these for your domain (e.g. 'CUSTOMERS', 'ORDERS', 'PRODUCTS').
   static const String dashMetric1Label = 'TOTAL RECORDS';
   static const String dashMetric1Subtitle = 'In database';
   static const String dashMetric2Label = 'ACTIVE';

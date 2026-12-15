@@ -6,8 +6,8 @@
 
 Key architectural pillars:
 - **Two-Tier Database Isolation:** A central **Master Database** (`master_db`, default `data/master.db`) stores company registries, module entitlements, reusable module blueprints (`ModuleTemplate`), global AI system instructions (`SystemConfig`), and `Hexadmin` credentials (`MasterUser`). Each onboarded company receives its own isolated **Company Database** (`company_db`, e.g. `data/companies/<company_id>.db` or PostgreSQL database) resolved per request via the `X-Company-ID` header or subdomain.
-- **Physical SQL Tables per Entity (No EAV/JSON Blobs):** Every business entity (`invoices`, `tickets`, or custom entities) is backed by a real physical SQL table in `company_db` managed by `SchemaManagerService` using SQLAlchemy DDL (`CREATE TABLE` and `ALTER TABLE ADD COLUMN`).
-- **Clean-Slate On-Demand Provisioning:** `seed.py` initializes only `master.db` (`hexadmin`, `master_ai_instruction`, and `accounting` / `tickets` `ModuleTemplate` blueprints). When `Hexadmin` creates a company, its `company_db` starts with core system tables only; physical entity tables and `SysEntity` / `SysView` / `SysField` metadata are provisioned automatically when `Hexadmin` toggles a module ON.
+- **Physical SQL Tables per Entity (No EAV/JSON Blobs):** Every dynamic business entity is backed by a real physical SQL table in `company_db` managed by `SchemaManagerService` using SQLAlchemy DDL (`CREATE TABLE` and `ALTER TABLE ADD COLUMN`).
+- **Clean-Slate On-Demand Provisioning:** `seed.py` initializes only `master.db` (`hexadmin` and `master_ai_instruction`, with zero hardcoded module blueprints). `Hexadmin` creates `ModuleTemplate` blueprints dynamically via API; when `Hexadmin` creates a company, its `company_db` starts with core system tables only, and physical entity tables plus `SysEntity` / `SysView` / `SysField` metadata are provisioned automatically when `Hexadmin` toggles a module ON.
 - **Hexadmin Master Control Plane (`/api/v1/master/...`):** Dedicated Master JWT (`role: "hexadmin"`) endpoints to onboard companies, toggle modules, edit `ModuleTemplate` blueprints, configure global and per-company AI instructions, and add custom entities or fields.
 - **Unified AI Coworker & Text-to-Form Copilot (`POST /api/v1/ai/assist`):** Powered by an OpenAI-compatible `AsyncOpenAI` client, injecting `master_ai_instruction`, `company_context`, and unlocked `SysEntity`/`SysField` schemas to return structured actions (`chat_reply`, `open_and_fill`, `patch_form`, or `module_locked`).
 - **Cross-Platform Flutter UI (`hex_erp`):** Built with Riverpod, GoRouter, and `ApiClient`, featuring dynamic sidebar navigation from `/bootstrap`, metadata-driven `DynamicListScreen`, `DynamicKanbanScreen` (drag-and-drop), `DynamicFormScreen`, a persistent right-hand AI Chat side panel synced via `activeFormContextProvider`, and a `/master` Hexadmin Portal.
@@ -40,6 +40,10 @@ The `.agents/` directory documents the phased specification and refactoring of t
 7. **[implement_change5.md](file:///.agents/implement_change5.md) — Repo Hygiene & Feature-First Backend Refactor:**
    - Added `*.db` / `*.sqlite*` to `.gitignore`, configured `ruff` linting & formatting in `pyproject.toml`, enabled strict analyzer modes (`strict-casts`, `strict-inference`, `strict-raw-types`) and lint rules (`always_declare_return_types`, `unawaited_futures`) in `frontend/analysis_options.yaml`, and renamed `implemented_documention.md` to `implemented_documentation.md`.
    - Reorganized `src/app/` from layer-based folders (`models/`, `routers/`, `schemas/`, `services/`) into `core/` (including `exceptions.py`) and feature-first modules under `features/master/` and `features/company/` (`auth/`, `metadata/`, `data/`, `ai/`), extracting master business logic into `features/master/service.py`.
+8. **[implement_change6.md](file:///.agents/implement_change6.md) — 100% Dynamic Entities (Zero Hardcoding):**
+   - Stripped hardcoded `accounting` (`invoices`) and `tickets` (`tickets`) blueprints from `seed.py`; `seed.py` now initializes only `hexadmin` and `master_ai_instruction`.
+   - Added `POST /api/v1/master/module-templates` (with `blueprint_json` entity/field/view validation and `409 Conflict` on duplicate `module_code`), `DELETE /api/v1/master/module-templates/{module_code}`, and `DELETE /api/v1/master/companies/{company_id}/entities/{entity_code}` (non-destructive to physical SQL tables), and updated `toggle_company_module` to auto-create `CompanyModule` rows on demand for any `ModuleTemplate`.
+   - Removed all hardcoded `invoices`, `tickets`, `accounting`, and `demo-company` references from `src/app/` and `frontend/lib/` (default `COMPANY_ID = ''`, generic icon mapping in `AppSidebar`, dynamic `ModulesScreen` backed by `bootstrap.modules` with clean empty states).
 
 ---
 
@@ -65,13 +69,13 @@ The `.agents/` directory documents the phased specification and refactoring of t
   - `data/` ([schemas.py](file:///src/app/features/company/data/schemas.py), [service.py](file:///src/app/features/company/data/service.py), [router.py](file:///src/app/features/company/data/router.py)): Physical SQL table reflection (`Table(..., autoload_with=sync_conn)`), `query_records`, `create_record`, `patch_record`, and `/api/v1/data/...` routes.
   - `ai/` ([schemas.py](file:///src/app/features/company/ai/schemas.py), [service.py](file:///src/app/features/company/ai/service.py), [router.py](file:///src/app/features/company/ai/router.py)): `AIAssistRequest` / `AIAssistResponse`, `run_ai_assist` (`AsyncOpenAI` JSON mode with `master_ai_instruction`, `company_context`, and unlocked/locked schemas), and `POST /api/v1/ai/assist`.
 - **Seed Script & Tooling:**
-  - [seed.py](file:///src/app/seed.py): Idempotently initializes `master_db` with `hexadmin` (`hexadmin` / `hexadmin123`), `master_ai_instruction` in `SystemConfig`, and two `ModuleTemplate` rows (`accounting` for `invoices`, `tickets` for `tickets` including `kanban` view).
+  - [seed.py](file:///src/app/seed.py): Idempotently initializes `master_db` with `hexadmin` (`hexadmin` / `hexadmin123`) and `master_ai_instruction` in `SystemConfig` (no hardcoded module templates).
   - [pyproject.toml](file:///pyproject.toml): Manages dependencies via `uv`, includes `ruff` as a dev dependency with `[tool.ruff]` rules (`E`, `F`, `I`, `UP`, `B`, `SIM`, line length `100`, target `py312`).
 
 ### 3.2 Frontend (`frontend/lib/`)
 
 - **Core Layer (`frontend/lib/core/`):**
-  - `config/`: [app_config.dart](file:///frontend/lib/core/config/app_config.dart) (`API_BASE_URL`, `COMPANY_ID` default `'demo-company'`, `apiTimeout: 15s`), [api_endpoints.dart](file:///frontend/lib/core/config/api_endpoints.dart), [app_strings.dart](file:///frontend/lib/core/config/app_strings.dart).
+  - `config/`: [app_config.dart](file:///frontend/lib/core/config/app_config.dart) (`API_BASE_URL`, `COMPANY_ID` default `''`, `apiTimeout: 15s`), [api_endpoints.dart](file:///frontend/lib/core/config/api_endpoints.dart), [app_strings.dart](file:///frontend/lib/core/config/app_strings.dart).
   - `network/`: [api_client.dart](file:///frontend/lib/core/network/api_client.dart) automatically injects `X-Company-ID` and `Authorization: Bearer <token>` from `StorageService`, handles timeouts/errors via `ApiException`.
   - `services/`: [storage_service.dart](file:///frontend/lib/core/services/storage_service.dart) persists `auth_token`, `refresh_token`, `master_auth_token`, `auth_user_json`, `company_id`, and `is_dark_mode` in `SharedPreferences`.
   - `widgets/`: [app_shell.dart](file:///frontend/lib/core/widgets/app_shell.dart) renders the persistent desktop sidebar, top bar, mobile drawers, and collapsible right-hand `AiChatSidebar`.
@@ -307,6 +311,11 @@ All endpoints are served under `http://localhost:8000` (default).
 }
 ```
 
+#### `POST /api/v1/master/module-templates`
+- **Auth:** Master JWT (`hexadmin`)
+- **Input (`ModuleTemplateCreate`):** `module_code`, `name`, `description`, and optional `blueprint_json` (validated when `entities` is provided).
+- **Output (`201 Created`, `ModuleTemplateRead`):** Created `ModuleTemplateRead` object (`409 Conflict` if `module_code` already exists).
+
 #### `PUT /api/v1/master/module-templates/{module_code}`
 - **Auth:** Master JWT (`hexadmin`)
 - **Input (`ModuleTemplateUpdate`):**
@@ -322,6 +331,10 @@ All endpoints are served under `http://localhost:8000` (default).
 }
 ```
 - **Output (`200 OK`, `ModuleTemplateRead`):** Updated `ModuleTemplateRead` object.
+
+#### `DELETE /api/v1/master/module-templates/{module_code}`
+- **Auth:** Master JWT (`hexadmin`)
+- **Output (`204 No Content`):** Deletes the `ModuleTemplate` from `master_db` (`404` if not found; non-destructive to existing company databases).
 
 #### `POST /api/v1/master/companies/{company_id}/modules/{module_code}/toggle`
 - **Auth:** Master JWT (`hexadmin`)
@@ -396,6 +409,10 @@ All endpoints are served under `http://localhost:8000` (default).
   "required": ["company_id", "module_code", "code", "label", "icon", "fields_created", "views_created"]
 }
 ```
+
+#### `DELETE /api/v1/master/companies/{company_id}/entities/{entity_code}`
+- **Auth:** Master JWT (`hexadmin`)
+- **Output (`204 No Content`):** Removes `SysEntity`, `SysView`, and `SysField` metadata rows from `company_db` (`404` if company or entity not found; preserves the physical SQL table).
 
 #### `POST /api/v1/master/companies/{company_id}/entities/{entity_code}/fields`
 - **Auth:** Master JWT (`hexadmin`)

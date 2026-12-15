@@ -94,7 +94,7 @@ class BootstrapData {
   });
 
   factory BootstrapData.empty() => const BootstrapData(
-        companyId: 'demo-company',
+        companyId: '',
         companyName: '',
         modules: [],
         entities: [],
@@ -107,7 +107,7 @@ class BootstrapData {
     final rawModules = json['modules'] as List? ?? [];
     final rawEntities = json['entities'] as List? ?? [];
     return BootstrapData(
-      companyId: json['company_id']?.toString() ?? 'demo-company',
+      companyId: json['company_id']?.toString() ?? '',
       companyName: json['company_name']?.toString() ?? '',
       modules: rawModules
           .whereType<Map<String, dynamic>>()
