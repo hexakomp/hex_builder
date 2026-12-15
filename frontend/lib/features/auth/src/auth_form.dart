@@ -41,7 +41,7 @@ class _AuthFormState extends State<AuthForm> {
     try {
       _companyIdController.text = StorageService.instance.getCompanyId();
     } catch (_) {
-      _companyIdController.text = 'demo-company';
+      _companyIdController.text = '';
     }
   }
 
@@ -144,7 +144,7 @@ class _AuthFormState extends State<AuthForm> {
           AppTextField(
             controller: _companyIdController,
             label: AppStrings.companyIdLabel,
-            placeholder: 'demo-company',
+            placeholder: 'your-company-id',
             keyboardType: TextInputType.text,
             prefixIcon: Icons.business_outlined,
             isRequired: true,

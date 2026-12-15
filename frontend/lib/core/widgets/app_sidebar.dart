@@ -47,12 +47,26 @@ class AppSidebar extends ConsumerWidget {
 
   static IconData iconForCode(String iconName) {
     switch (iconName.toLowerCase()) {
+      case 'file-text':
+        return Icons.description_outlined;
+      case 'layers':
+        return Icons.layers_outlined;
+      case 'list':
+        return Icons.list_alt_outlined;
+      case 'kanban':
+        return Icons.view_kanban_outlined;
+      case 'users':
+        return Icons.people_outline;
+      case 'box':
+        return Icons.inventory_2_outlined;
       case 'receipt':
-      case 'invoice':
         return Icons.receipt_long_outlined;
-      case 'ticket':
-      case 'tickets':
-        return Icons.confirmation_number_outlined;
+      case 'tag':
+        return Icons.local_offer_outlined;
+      case 'folder':
+        return Icons.folder_outlined;
+      case 'calendar':
+        return Icons.calendar_today_outlined;
       default:
         return Icons.table_chart_outlined;
     }

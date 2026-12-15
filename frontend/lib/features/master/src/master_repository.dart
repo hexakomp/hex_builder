@@ -58,7 +58,7 @@ class MasterRepository {
     required String name,
     required String subdomain,
     String? companyContext,
-    List<String> modules = const ['accounting', 'tickets'],
+    List<String> modules = const [],
     String adminUserId = 'admin',
     String adminPassword = 'admin123',
   }) async {
@@ -71,7 +71,7 @@ class MasterRepository {
         'subdomain': subdomain.trim(),
         if (companyContext != null && companyContext.trim().isNotEmpty)
           'company_context': companyContext.trim(),
-        'modules': modules,
+        if (modules.isNotEmpty) 'modules': modules,
         'admin_user_id': adminUserId.trim(),
         'admin_password': adminPassword,
       },

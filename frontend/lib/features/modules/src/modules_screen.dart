@@ -4,37 +4,6 @@ import 'package:hex_erp/core/theme/app_theme.dart';
 import 'package:hex_erp/core/widgets/app_badge.dart';
 import 'package:hex_erp/features/metadata/metadata.dart';
 
-class _ModuleDefinition {
-  final String code;
-  final String title;
-  final String description;
-  final IconData icon;
-
-  const _ModuleDefinition({
-    required this.code,
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
-}
-
-const List<_ModuleDefinition> _availableModules = [
-  _ModuleDefinition(
-    code: 'accounting',
-    title: 'Accounting',
-    description:
-        'Manage customer invoices, GST percentages, payment statuses, and billing records.',
-    icon: Icons.receipt_long_outlined,
-  ),
-  _ModuleDefinition(
-    code: 'tickets',
-    title: 'Tickets',
-    description:
-        'Track customer support tickets with priority levels and drag-and-drop Kanban boards.',
-    icon: Icons.confirmation_number_outlined,
-  ),
-];
-
 /// Read-only module status screen for company users.
 /// Module enable/disable is managed exclusively in the Hexadmin Master Portal.
 class ModulesScreen extends ConsumerWidget {
@@ -102,90 +71,112 @@ class ModulesScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            data: (bootstrap) => Column(
-              children: _availableModules.map((mod) {
-                final isActive = bootstrap.isModuleActive(mod.code);
+            data: (bootstrap) {
+              if (bootstrap.modules.isEmpty) {
                 return Container(
-                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: theme.cardTheme.color ?? theme.colorScheme.surface,
                     borderRadius: BorderRadius.circular(kRadius),
                     border: Border.all(color: border),
                   ),
-                  padding: const EdgeInsets.all(18),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? (semantic?.badgeBlueBg ?? kBadgeBlue)
-                              : theme.scaffoldBackgroundColor,
-                          borderRadius: BorderRadius.circular(kRadius),
-                          border: Border.all(color: border),
-                        ),
-                        child: Icon(
-                          mod.icon,
-                          color: isActive
-                              ? theme.colorScheme.primary
-                              : textMuted,
-                          size: 24,
+                      Icon(Icons.extension_off_outlined, size: 36, color: textMuted),
+                      const SizedBox(height: 12),
+                      Text(
+                        'No modules enabled yet',
+                        style: TextStyle(
+                          fontFamily: kFontFamily,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  mod.title,
-                                  style: TextStyle(
-                                    fontFamily: kFontFamily,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                AppBadge(
-                                  text: isActive ? 'Active' : 'Locked',
-                                  variant: isActive
-                                      ? AppBadgeVariant.success
-                                      : AppBadgeVariant.warning,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              mod.description,
-                              style: TextStyle(
-                                fontFamily: kFontFamily,
-                                fontSize: 13,
-                                color: textMuted,
-                              ),
-                            ),
-                            if (!isActive) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                'Contact Hexadmin to enable additional modules.',
-                                style: TextStyle(
-                                  fontFamily: kFontFamily,
-                                  fontSize: 12,
-                                  fontStyle: FontStyle.italic,
-                                  color: textMuted,
-                                ),
-                              ),
-                            ],
-                          ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Contact Hexadmin to enable modules for your company.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: kFontFamily,
+                          fontSize: 13,
+                          color: textMuted,
                         ),
                       ),
                     ],
                   ),
                 );
-              }).toList(),
-            ),
+              }
+              return Column(
+                children: bootstrap.modules.map((mod) {
+                  final entityCount = mod.entities.length;
+                  final entitySummary = entityCount == 0
+                      ? 'No entities provisioned yet.'
+                      : mod.entities.map((e) => e.label).join(', ');
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: theme.cardTheme.color ?? theme.colorScheme.surface,
+                      borderRadius: BorderRadius.circular(kRadius),
+                      border: Border.all(color: border),
+                    ),
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: semantic?.badgeBlueBg ?? kBadgeBlue,
+                            borderRadius: BorderRadius.circular(kRadius),
+                            border: Border.all(color: border),
+                          ),
+                          child: Icon(
+                            Icons.extension_outlined,
+                            color: theme.colorScheme.primary,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    mod.moduleCode,
+                                    style: TextStyle(
+                                      fontFamily: kFontFamily,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const AppBadge(
+                                    text: 'Active',
+                                    variant: AppBadgeVariant.success,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                entitySummary,
+                                style: TextStyle(
+                                  fontFamily: kFontFamily,
+                                  fontSize: 13,
+                                  color: textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              );
+            },
           ),
         ],
       ),

@@ -3,7 +3,7 @@
 from typing import Any
 
 from hex_fastapi_core import BaseSchema
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class MasterLoginRequest(BaseModel):
@@ -62,12 +62,31 @@ class ModuleTemplateRead(BaseSchema):
     blueprint_json: dict[str, Any] = Field(default_factory=dict)
 
 
+class ModuleTemplateCreate(BaseModel):
+    """Payload for POST /api/v1/master/module-templates."""
+
+    module_code: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field(default="")
+    blueprint_json: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("blueprint_json")
+    @classmethod
+    def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_blueprint_json(value)
+
+
 class ModuleTemplateUpdate(BaseModel):
     """Payload for PUT /api/v1/master/module-templates/{module_code}."""
 
     name: str = Field(..., min_length=1, max_length=120)
     description: str = Field(default="")
     blueprint_json: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("blueprint_json")
+    @classmethod
+    def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_blueprint_json(value)
 
 
 class CompanyContextUpdate(BaseModel):
@@ -113,6 +132,28 @@ class MasterViewCreate(BaseModel):
 
     view_type: str = Field(..., min_length=1, max_length=32)
     config_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class BlueprintEntityCreate(BaseModel):
+    """Entity definition inside a ModuleTemplate blueprint_json."""
+
+    code: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    label: str = Field(..., min_length=1, max_length=120)
+    icon: str = Field(default="file-text", max_length=64)
+    fields: list[MasterFieldCreate] = Field(default_factory=list)
+    views: list[MasterViewCreate] = Field(default_factory=list)
+
+
+def _validate_blueprint_json(value: dict[str, Any]) -> dict[str, Any]:
+    """Validate optional entities/fields/views structure inside blueprint_json."""
+    if not value or "entities" not in value:
+        return value
+    raw_entities = value["entities"]
+    if not isinstance(raw_entities, list):
+        raise ValueError("'entities' must be a list")
+    for ent in raw_entities:
+        BlueprintEntityCreate.model_validate(ent)
+    return value
 
 
 class MasterEntityCreateRequest(BaseModel):

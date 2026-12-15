@@ -11,7 +11,7 @@ class AppConfig {
   /// Default company identifier sent via X-Company-ID header
   static const String defaultCompanyId = String.fromEnvironment(
     'COMPANY_ID',
-    defaultValue: 'demo-company',
+    defaultValue: '',
   );
 
   /// Salt used for deterministic password hashing in local SQLite demo mode.

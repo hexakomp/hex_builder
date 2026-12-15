@@ -32,7 +32,7 @@ class Company(MasterBase):
 
 
 class CompanyModule(MasterBase):
-    """Module entitlement flag per company (e.g., accounting, tickets)."""
+    """Module entitlement flag per company."""
 
     __tablename__ = "company_modules"
     __table_args__ = (UniqueConstraint("company_id", "module_code", name="uq_company_module_code"),)
